@@ -1,5 +1,6 @@
 package lsdfs;
 
+import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.RandomAccessFile;
@@ -30,6 +31,97 @@ public final class Indexacion {
             pares = leerBloque(archivo, esquema, 0, archivo.length());
         }
         escribirIndice(destino, pares);
+    }
+
+    public static String[] buscar(Path origen, Path indice, String campo, String clave)
+            throws IOException {
+        return buscar(origen, cargar(indice, campo), clave);
+    }
+
+    /** Carga el índice una sola vez para reutilizarlo en consultas a la misma versión del TSV. */
+    public static IndiceCargado cargar(Path indice, String campo) throws IOException {
+        Campo esquema = Campo.de(campo);
+        Pares pares = new Pares();
+        try (BufferedReader lector = Files.newBufferedReader(indice, StandardCharsets.UTF_8)) {
+            String linea;
+            int numeroLinea = 0;
+            while ((linea = lector.readLine()) != null) {
+                numeroLinea++;
+                int separador = linea.indexOf('\t');
+                if (separador < 0) {
+                    throw new IOException("Falta el separador en la línea " + numeroLinea + " del índice");
+                }
+                long offset = leerOffset(linea.substring(separador + 1), numeroLinea);
+                pares.agregar(esquema.par(linea.substring(0, separador), offset));
+            }
+        }
+        return new IndiceCargado(esquema, pares.resultado());
+    }
+
+    public static String[] buscar(Path origen, IndiceCargado indice, String clave) throws IOException {
+        Campo campo = indice.campo;
+        Par consulta = campo.claveConsulta(clave);
+        Par[] pares = indice.pares;
+        int inicio = primeraCoincidencia(pares, campo, consulta);
+        int fin = inicio;
+        while (fin < pares.length && campo.compararClave(pares[fin], consulta) == 0) {
+            fin++;
+        }
+
+        String[] lineas = new String[fin - inicio];
+        if (lineas.length == 0) {
+            return lineas;
+        }
+        try (RandomAccessFile archivo = new RandomAccessFile(origen.toFile(), "r")) {
+            for (int i = inicio; i < fin; i++) {
+                long offset = pares[i].offset();
+                archivo.seek(offset);
+                String linea = leerUtf8(archivo);
+                if (linea == null || !activo(linea, offset)
+                        || !campo.extraer(linea, offset).equals(pares[i].clave())) {
+                    throw new IOException("El índice no coincide con el TSV en el byte " + offset);
+                }
+                lineas[i - inicio] = linea;
+            }
+        }
+        return lineas;
+    }
+
+    private static int primeraCoincidencia(Par[] pares, Campo campo, Par consulta) {
+        int inicio = 0;
+        int fin = pares.length;
+        while (inicio < fin) {
+            int medio = inicio + (fin - inicio) / 2;
+            if (campo.compararClave(pares[medio], consulta) < 0) {
+                inicio = medio + 1;
+            } else {
+                fin = medio;
+            }
+        }
+        return inicio;
+    }
+
+    private static long leerOffset(String valor, int numeroLinea) throws IOException {
+        try {
+            long offset = Long.parseLong(valor);
+            if (offset >= 0) {
+                return offset;
+            }
+        } catch (NumberFormatException error) {
+            throw new IOException("Offset inválido en la línea " + numeroLinea + " del índice", error);
+        }
+        throw new IOException("Offset negativo en la línea " + numeroLinea + " del índice");
+    }
+
+    /** Índice inmutable que se puede compartir entre consultas. */
+    public static final class IndiceCargado {
+        private final Campo campo;
+        private final Par[] pares;
+
+        private IndiceCargado(Campo campo, Par[] pares) {
+            this.campo = campo;
+            this.pares = pares;
+        }
     }
 
     private static Par[] leerBloque(RandomAccessFile archivo, Campo campo, long inicio, long fin)
@@ -163,6 +255,10 @@ public final class Indexacion {
             } catch (NumberFormatException error) {
                 throw new IOException("Clave numérica inválida en el byte " + offset, error);
             }
+        }
+
+        Par claveConsulta(String clave) {
+            return new Par(clave, numerico ? Long.parseLong(clave) : 0, 0);
         }
 
         int compararClave(Par primero, Par segundo) {

@@ -6,9 +6,12 @@ Prototipo académico de Recursos Humanos para comparar la indexación y la compa
 
 | Ruta | Contenido |
 |---|---|
-| [`app/`](app/) | Módulos Python de indexación, compactación, generación y mediciones |
+| [`src/lsdfs/`](src/lsdfs/) | Indexación, generación y benchmark en Java 17 sobre TSV UTF-8 |
+| [`app/`](app/) | Prototipo de compactación en Python sobre JSONL |
 | [`app/cloud/`](app/cloud/) | API, coordinación de trabajos y despliegue |
 | [`demo/`](demo/) | Maqueta web navegable. Abrir `index.html` en el navegador. |
 | [`ejemplos/`](ejemplos/) | Muestra pequeña de registros JSONL sintéticos |
 | [`tests/`](tests/) | Pruebas de los módulos |
 | [`docs/`](docs/) | Contrato de datos y funciones |
+
+Consulta la [guía de generación y mediciones en Java](docs/nicolas.md) para compilar, preparar datos y exportar resultados. El [contrato del prototipo Python](docs/contrato_modulos.md) describe el formato JSONL.

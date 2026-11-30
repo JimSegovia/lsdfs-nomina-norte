@@ -1,0 +1,16 @@
+{
+  "name": "lsdfs-nomina-norte",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:web": "esbuild demo/search.js --bundle --format=iife --outfile=demo/search.bundle.js",
+    "start": "node app/cloud/server.js",
+    "test": "node --test tests/api.test.js"
+  },
+  "dependencies": {
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  }
+}

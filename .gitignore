@@ -9,3 +9,5 @@ venv/
 datos/
 resultados/
 /out/
+/node_modules/
+/demo/search.bundle.js

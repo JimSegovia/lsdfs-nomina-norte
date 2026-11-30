@@ -230,3 +230,13 @@ dd { margin: 0; font-weight: 720; color: var(--violet); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; }
 }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; color: #f0edf8; background: #181622; --ink: #f0edf8; --muted: #c0b9cf; --line: #403b50; --violet: #c8b3ff; }
+  .topbar, .card, .panel, .collection { background: #252231; }
+  .navigation, th, .controls input, .controls select { background: #353043; color: #f0edf8; }
+  .navigation button { color: #ddd5ef; }
+  .navigation button[aria-current] { background: #51416c; color: #fff; }
+  tbody tr:nth-child(even), .benchmark { background: #2b2838; }
+  tbody tr:hover { background: #393247; }
+  th, td { border-color: #403b50; }
+}

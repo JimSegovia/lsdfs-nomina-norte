@@ -18,8 +18,8 @@ public final class Indexacion {
     public static void construir(Path origen, String campo, Path destino, int hilos)
             throws IOException {
         Campo esquema = Campo.de(campo);
-        if (hilos != 0) {
-            throw new IllegalArgumentException("hilos debe ser 0 en el modo secuencial");
+        if (hilos < 0 || hilos > 2) {
+            throw new IllegalArgumentException("hilos debe ser 0, 1 o 2");
         }
         if (origen.toAbsolutePath().normalize().equals(destino.toAbsolutePath().normalize())
                 || (Files.exists(destino) && Files.isSameFile(origen, destino))) {
@@ -28,9 +28,93 @@ public final class Indexacion {
 
         Par[] pares;
         try (RandomAccessFile archivo = new RandomAccessFile(origen.toFile(), "r")) {
-            pares = leerBloque(archivo, esquema, 0, archivo.length());
+            long longitud = archivo.length();
+            if (hilos == 0) {
+                pares = leerBloque(archivo, esquema, 0, longitud);
+            } else {
+                long[] limites = hilos == 1
+                        ? new long[] {0, longitud}
+                        : new long[] {0, alinearCorte(archivo, longitud / 2, longitud), longitud};
+                pares = construirParalelo(origen, esquema, limites);
+            }
         }
         escribirIndice(destino, pares);
+    }
+
+    private static long alinearCorte(RandomAccessFile archivo, long corte, long longitud)
+            throws IOException {
+        if (corte == 0 || corte == longitud) {
+            return corte;
+        }
+        // El byte anterior indica si el corte ya apunta al inicio de una línea.
+        archivo.seek(corte - 1);
+        for (long posicion = corte; posicion < longitud; posicion++) {
+            if (archivo.read() == '\n') {
+                return posicion;
+            }
+        }
+        return longitud;
+    }
+
+    private static Par[] construirParalelo(Path origen, Campo campo, long[] limites)
+            throws IOException {
+        Thread[] trabajadores = new Thread[limites.length - 1];
+        Par[][] bloques = new Par[trabajadores.length][];
+        Throwable[] errores = new Throwable[trabajadores.length];
+
+        for (int i = 0; i < trabajadores.length; i++) {
+            int bloque = i;
+            trabajadores[i] = new Thread(() -> {
+                try (RandomAccessFile archivo = new RandomAccessFile(origen.toFile(), "r")) {
+                    bloques[bloque] = leerBloque(archivo, campo, limites[bloque], limites[bloque + 1]);
+                } catch (IOException | RuntimeException | Error error) {
+                    errores[bloque] = error;
+                }
+            }, "lsdfs-index-" + (i + 1));
+        }
+
+        try {
+            for (Thread trabajador : trabajadores) {
+                trabajador.start();
+            }
+        } finally {
+            esperarTrabajadores(trabajadores);
+        }
+        for (int i = 0; i < errores.length; i++) {
+            if (errores[i] instanceof Error error) {
+                throw error;
+            }
+            if (errores[i] != null) {
+                throw new IOException("Error de indexación en el bloque " + (i + 1), errores[i]);
+            }
+        }
+
+        if (bloques.length == 1) {
+            return bloques[0];
+        }
+        Par[] izquierda = bloques[0];
+        Par[] derecha = bloques[1];
+        Par[] pares = new Par[Math.addExact(izquierda.length, derecha.length)];
+        mezclar(izquierda, 0, izquierda.length, derecha, 0, derecha.length, pares, 0, campo);
+        return pares;
+    }
+
+    private static void esperarTrabajadores(Thread[] trabajadores) throws IOException {
+        InterruptedException interrupcion = null;
+        for (Thread trabajador : trabajadores) {
+            while (true) {
+                try {
+                    trabajador.join();
+                    break;
+                } catch (InterruptedException error) {
+                    interrupcion = error;
+                }
+            }
+        }
+        if (interrupcion != null) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Se interrumpió la espera de los trabajadores de INDEX", interrupcion);
+        }
     }
 
     public static String[] buscar(Path origen, Path indice, String campo, String clave)

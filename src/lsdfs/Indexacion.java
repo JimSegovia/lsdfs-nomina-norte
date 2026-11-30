@@ -8,13 +8,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.Arrays;
 
-/** Construye índices de registros activos sobre los archivos TSV de LSDFS. */
+/**
+ * Guarda una clave y una posición en bytes por cada fila activa del TSV.
+ * El índice queda ordenado para encontrar una clave sin recorrer todo el archivo.
+ */
 public final class Indexacion {
     private Indexacion() {
     }
 
+    /** Usa el hilo llamante si hilos vale 0, o crea uno o dos trabajadores. */
     public static void construir(Path origen, String campo, Path destino, int hilos)
             throws IOException {
         Campo esquema = Campo.de(campo);
@@ -32,9 +35,11 @@ public final class Indexacion {
             if (hilos == 0) {
                 pares = leerBloque(archivo, esquema, 0, longitud);
             } else {
-                long[] limites = hilos == 1
-                        ? new long[] {0, longitud}
-                        : new long[] {0, alinearCorte(archivo, longitud / 2, longitud), longitud};
+                long[] limites = {0, longitud};
+                if (hilos == 2) {
+                    long corte = alinearCorte(archivo, longitud / 2, longitud);
+                    limites = new long[] {0, corte, longitud};
+                }
                 pares = construirParalelo(origen, esquema, limites);
             }
         }
@@ -46,7 +51,8 @@ public final class Indexacion {
         if (corte == 0 || corte == longitud) {
             return corte;
         }
-        // El byte anterior indica si el corte ya apunta al inicio de una línea.
+        // Si el byte anterior es LF, el corte ya está al inicio de una fila.
+        // Si no, seguimos hasta el próximo LF. Así no partimos filas ni tildes.
         archivo.seek(corte - 1);
         for (long posicion = corte; posicion < longitud; posicion++) {
             if (archivo.read() == '\n') {
@@ -58,19 +64,9 @@ public final class Indexacion {
 
     private static Par[] construirParalelo(Path origen, Campo campo, long[] limites)
             throws IOException {
-        Thread[] trabajadores = new Thread[limites.length - 1];
-        Par[][] bloques = new Par[trabajadores.length][];
-        Throwable[] errores = new Throwable[trabajadores.length];
-
+        Trabajador[] trabajadores = new Trabajador[limites.length - 1];
         for (int i = 0; i < trabajadores.length; i++) {
-            int bloque = i;
-            trabajadores[i] = new Thread(() -> {
-                try (RandomAccessFile archivo = new RandomAccessFile(origen.toFile(), "r")) {
-                    bloques[bloque] = leerBloque(archivo, campo, limites[bloque], limites[bloque + 1]);
-                } catch (IOException | RuntimeException | Error error) {
-                    errores[bloque] = error;
-                }
-            }, "lsdfs-index-" + (i + 1));
+            trabajadores[i] = new Trabajador(i + 1, origen, campo, limites[i], limites[i + 1]);
         }
 
         try {
@@ -80,26 +76,29 @@ public final class Indexacion {
         } finally {
             esperarTrabajadores(trabajadores);
         }
-        for (int i = 0; i < errores.length; i++) {
-            if (errores[i] instanceof Error error) {
-                throw error;
+        // join permite leer con seguridad el resultado o error de cada trabajador.
+        for (Trabajador trabajador : trabajadores) {
+            if (trabajador.error instanceof Error) {
+                throw (Error) trabajador.error;
             }
-            if (errores[i] != null) {
-                throw new IOException("Error de indexación en el bloque " + (i + 1), errores[i]);
+            if (trabajador.error != null) {
+                throw new IOException("Error en " + trabajador.getName(), trabajador.error);
             }
         }
 
-        if (bloques.length == 1) {
-            return bloques[0];
+        Par[] izquierda = trabajadores[0].pares;
+        if (trabajadores.length == 1) {
+            return izquierda;
         }
-        Par[] izquierda = bloques[0];
-        Par[] derecha = bloques[1];
+        // Los dos bloques ya están ordenados, así que solo queda mezclarlos.
+        Par[] derecha = trabajadores[1].pares;
         Par[] pares = new Par[Math.addExact(izquierda.length, derecha.length)];
         mezclar(izquierda, 0, izquierda.length, derecha, 0, derecha.length, pares, 0, campo);
         return pares;
     }
 
     private static void esperarTrabajadores(Thread[] trabajadores) throws IOException {
+        // Incluso si se interrumpe la espera, dejamos que todos cierren su lector.
         InterruptedException interrupcion = null;
         for (Thread trabajador : trabajadores) {
             while (true) {
@@ -117,6 +116,34 @@ public final class Indexacion {
         }
     }
 
+    private static final class Trabajador extends Thread {
+        private final Path origen;
+        private final Campo campo;
+        private final long inicio;
+        private final long fin;
+        private Par[] pares;
+        private Throwable error;
+
+        private Trabajador(int numero, Path origen, Campo campo, long inicio, long fin) {
+            super("bloque de INDEX " + numero);
+            this.origen = origen;
+            this.campo = campo;
+            this.inicio = inicio;
+            this.fin = fin;
+        }
+
+        @Override
+        public void run() {
+            // Cada trabajador tiene su propio lector y su propia posición en el archivo.
+            try (RandomAccessFile archivo = new RandomAccessFile(origen.toFile(), "r")) {
+                pares = leerBloque(archivo, campo, inicio, fin);
+            } catch (IOException | RuntimeException | Error fallo) {
+                error = fallo;
+            }
+        }
+    }
+
+    /** Carga el índice y devuelve las filas que coinciden con la clave. */
     public static String[] buscar(Path origen, Path indice, String campo, String clave)
             throws IOException {
         return buscar(origen, cargar(indice, campo), clave);
@@ -142,11 +169,13 @@ public final class Indexacion {
         return new IndiceCargado(esquema, pares.resultado());
     }
 
+    /** Busca con un índice ya cargado, por ejemplo al medir varias consultas. */
     public static String[] buscar(Path origen, IndiceCargado indice, String clave) throws IOException {
         Campo campo = indice.campo;
         Par consulta = campo.claveConsulta(clave);
         Par[] pares = indice.pares;
         int inicio = primeraCoincidencia(pares, campo, consulta);
+        // Las claves iguales están juntas. Contamos cuántas filas hay que recuperar.
         int fin = inicio;
         while (fin < pares.length && campo.compararClave(pares[fin], consulta) == 0) {
             fin++;
@@ -158,11 +187,12 @@ public final class Indexacion {
         }
         try (RandomAccessFile archivo = new RandomAccessFile(origen.toFile(), "r")) {
             for (int i = inicio; i < fin; i++) {
-                long offset = pares[i].offset();
+                long offset = pares[i].offset;
+                // El índice nos lleva directamente al primer byte de la fila.
                 archivo.seek(offset);
                 String linea = leerUtf8(archivo);
                 if (linea == null || !activo(linea, offset)
-                        || !campo.extraer(linea, offset).equals(pares[i].clave())) {
+                        || !campo.extraer(linea, offset).equals(pares[i].clave)) {
                     throw new IOException("El índice no coincide con el TSV en el byte " + offset);
                 }
                 lineas[i - inicio] = linea;
@@ -172,6 +202,8 @@ public final class Indexacion {
     }
 
     private static int primeraCoincidencia(Par[] pares, Campo campo, Par consulta) {
+        // Buscamos la primera posición con clave mayor o igual a la pedida.
+        // Si encontramos una clave igual, seguimos buscando hacia la izquierda.
         int inicio = 0;
         int fin = pares.length;
         while (inicio < fin) {
@@ -213,6 +245,7 @@ public final class Indexacion {
         Pares pares = new Pares();
         archivo.seek(inicio);
         long offset = inicio;
+        // La fila pertenece al bloque si su primer byte está antes del límite.
         while (offset < fin) {
             String linea = leerUtf8(archivo);
             if (linea == null) {
@@ -233,7 +266,9 @@ public final class Indexacion {
         if (linea == null) {
             return null;
         }
-        return new String(linea.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
+        // readLine lee los bytes sin interpretar UTF-8. Los recuperamos para leer las tildes.
+        byte[] bytes = linea.getBytes(StandardCharsets.ISO_8859_1);
+        return new String(bytes, StandardCharsets.UTF_8);
     }
 
     private static boolean activo(String linea, long offset) throws IOException {
@@ -248,13 +283,14 @@ public final class Indexacion {
 
     private static void escribirIndice(Path destino, Par[] pares) throws IOException {
         Path salida = destino.toAbsolutePath();
+        // Preparamos el índice completo antes de reemplazar el anterior.
         Path temporal = Files.createTempFile(salida.getParent(), "lsdfs-index-", ".tmp");
         try {
             try (BufferedWriter escritor = Files.newBufferedWriter(temporal, StandardCharsets.UTF_8)) {
                 for (Par par : pares) {
-                    escritor.write(par.clave());
+                    escritor.write(par.clave);
                     escritor.write('\t');
-                    escritor.write(Long.toString(par.offset()));
+                    escritor.write(Long.toString(par.offset));
                     escritor.write('\n');
                 }
             }
@@ -265,6 +301,7 @@ public final class Indexacion {
     }
 
     private static void ordenar(Par[] pares, Par[] auxiliar, int inicio, int fin, Campo campo) {
+        // Un tramo de cero o un elemento ya está ordenado. Los demás se dividen en dos.
         if (fin - inicio < 2) {
             return;
         }
@@ -272,44 +309,90 @@ public final class Indexacion {
         ordenar(pares, auxiliar, inicio, medio, campo);
         ordenar(pares, auxiliar, medio, fin, campo);
         mezclar(pares, inicio, medio, pares, medio, fin, auxiliar, inicio, campo);
-        System.arraycopy(auxiliar, inicio, pares, inicio, fin - inicio);
-    }
-
-    private static void mezclar(Par[] izquierda, int i, int finIzquierda,
-                                Par[] derecha, int j, int finDerecha,
-                                Par[] destino, int posicion, Campo campo) {
-        while (i < finIzquierda && j < finDerecha) {
-            if (campo.comparar(izquierda[i], derecha[j]) <= 0) {
-                destino[posicion++] = izquierda[i++];
-            } else {
-                destino[posicion++] = derecha[j++];
-            }
+        for (int i = inicio; i < fin; i++) {
+            pares[i] = auxiliar[i];
         }
-        System.arraycopy(izquierda, i, destino, posicion, finIzquierda - i);
-        System.arraycopy(derecha, j, destino, posicion + finIzquierda - i, finDerecha - j);
     }
 
-    private record Par(String clave, long numero, long offset) {
+    private static void mezclar(Par[] izquierda, int siguienteIzquierda, int finIzquierda,
+                                Par[] derecha, int siguienteDerecha, int finDerecha,
+                                Par[] destino, int posicion, Campo campo) {
+        // Miramos el primer par pendiente de cada tramo y copiamos el menor.
+        while (siguienteIzquierda < finIzquierda && siguienteDerecha < finDerecha) {
+            Par parIzquierdo = izquierda[siguienteIzquierda];
+            Par parDerecho = derecha[siguienteDerecha];
+            if (campo.comparar(parIzquierdo, parDerecho) <= 0) {
+                destino[posicion] = parIzquierdo;
+                siguienteIzquierda++;
+            } else {
+                destino[posicion] = parDerecho;
+                siguienteDerecha++;
+            }
+            posicion++;
+        }
+        // Cuando se agota un tramo, copiamos lo que quede del otro.
+        while (siguienteIzquierda < finIzquierda) {
+            destino[posicion] = izquierda[siguienteIzquierda];
+            siguienteIzquierda++;
+            posicion++;
+        }
+        while (siguienteDerecha < finDerecha) {
+            destino[posicion] = derecha[siguienteDerecha];
+            siguienteDerecha++;
+            posicion++;
+        }
     }
 
+    private static final class Par {
+        private final String clave;
+        private final long numero;
+        private final long offset;
+
+        private Par(String clave, long numero, long offset) {
+            this.clave = clave;
+            this.numero = numero;
+            this.offset = offset;
+        }
+    }
+
+    /** Arreglo que crece cuando se llenan sus posiciones. */
     private static final class Pares {
         private Par[] datos = new Par[16];
         private int cantidad;
 
         void agregar(Par par) {
             if (cantidad == datos.length) {
-                datos = Arrays.copyOf(datos, Math.multiplyExact(datos.length, 2));
+                datos = copiar(Math.multiplyExact(datos.length, 2));
             }
-            datos[cantidad++] = par;
+            datos[cantidad] = par;
+            cantidad++;
         }
 
         Par[] resultado() {
-            return Arrays.copyOf(datos, cantidad);
+            return copiar(cantidad);
+        }
+
+        private Par[] copiar(int capacidad) {
+            Par[] copia = new Par[capacidad];
+            for (int i = 0; i < cantidad; i++) {
+                copia[i] = datos[i];
+            }
+            return copia;
         }
     }
 
-    private record Campo(int columna, boolean numerico) {
+    private static final class Campo {
+        private final int columna;
+        private final boolean numerico;
+
+        private Campo(int columna, boolean numerico) {
+            this.columna = columna;
+            this.numerico = numerico;
+        }
+
         static Campo de(String nombre) {
+            // La columna 0 es el indicador. Los campos compartidos conservan su posición.
+            // Edad y salario se comparan como números. DNI y código conservan sus ceros.
             return switch (nombre) {
                 case "dni", "codigo" -> new Campo(1, false);
                 case "nombre", "mes", "fecha" -> new Campo(2, false);
@@ -342,18 +425,24 @@ public final class Indexacion {
         }
 
         Par claveConsulta(String clave) {
+            // El offset se usa para leer filas. La consulta solo necesita la clave.
             return new Par(clave, numerico ? Long.parseLong(clave) : 0, 0);
         }
 
         int compararClave(Par primero, Par segundo) {
-            return numerico
-                    ? Long.compare(primero.numero(), segundo.numero())
-                    : primero.clave().compareTo(segundo.clave());
+            if (numerico) {
+                return Long.compare(primero.numero, segundo.numero);
+            }
+            return primero.clave.compareTo(segundo.clave);
         }
 
         int comparar(Par primero, Par segundo) {
             int orden = compararClave(primero, segundo);
-            return orden == 0 ? Long.compare(primero.offset(), segundo.offset()) : orden;
+            // Si hay empate, el menor offset mantiene el orden original de las filas.
+            if (orden == 0) {
+                return Long.compare(primero.offset, segundo.offset);
+            }
+            return orden;
         }
     }
 }

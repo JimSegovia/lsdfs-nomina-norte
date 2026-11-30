@@ -21,6 +21,7 @@ public final class IndexacionPrueba {
             probarMuestra(origen, indice, compactado);
             probarOrdenYEsquema(origen, indice);
             probarCortes(origen, indice);
+            probarCrecimientoDelArreglo(origen, indice);
             probarVacios(origen, indice);
             probarErrores(origen, indice);
             System.out.println("IndexacionPrueba: OK");
@@ -101,6 +102,23 @@ public final class IndexacionPrueba {
         escribir(origen, JOSE);
         verificarModos(origen, "edad", indice, "");
         iguales(Indexacion.buscar(origen, indice, "edad", "28"));
+    }
+
+    private static void probarCrecimientoDelArreglo(Path origen, Path indice) throws IOException {
+        StringBuilder entrada = new StringBuilder();
+        for (int edad = 49; edad >= 10; edad--) {
+            entrada.append("0\t01\tA\t").append(edad).append("\tQ\n");
+        }
+        Files.writeString(origen, entrada, StandardCharsets.UTF_8);
+
+        // Cada fila tiene 12 bytes. La primera edad del índice está al final del TSV.
+        StringBuilder esperado = new StringBuilder();
+        for (int edad = 10; edad <= 49; edad++) {
+            int offset = (49 - edad) * 12;
+            esperado.append(edad).append('\t').append(offset).append('\n');
+        }
+        verificarModos(origen, "edad", indice, esperado.toString());
+        iguales(Indexacion.buscar(origen, indice, "edad", "10"), "0\t01\tA\t10\tQ");
     }
 
     private static void probarErrores(Path origen, Path indice) throws IOException {

@@ -100,7 +100,7 @@ async function performance() {
     if (!data) { status.textContent = "Todavía no hay mediciones en esta sesión."; return; }
     status.textContent = `Reporte: ${data.report} · commit base: ${data.commit}${data.dirty ? " · árbol con cambios sin confirmar" : ""}`;
     const rows = data.rows.filter(row => row.repeticion === "1").map(row => ({ operacion: row.operacion, volumen: row.volumen, modo: row.modo, hilos: row.hilos, mediana_segundos: row.mediana_segundos, speedup: row.speedup, eficiencia: row.eficiencia }));
-    results.innerHTML = recordsTable(rows);
+    results.innerHTML = `<p class="note"><a href="/api/benchmark/report" download>Descargar reporte TSV</a></p>${recordsTable(rows)}`;
   }
   form.addEventListener("submit", async event => {
     event.preventDefault();

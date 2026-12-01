@@ -57,3 +57,24 @@ test("INDEX y PACK reales conservan los registros activos y su índice", async (
   const output = execFileSync(java, ["-Dfile.encoding=UTF-8", "-cp", "out", "lsdfs.WebIntegrationPrueba", source, index.indice, packed.compactado, packed.indice], { encoding: "utf8" });
   assert.match(output, /WebIntegrationPrueba: OK/);
 });
+
+test("despliegue HTTPS ejecuta el benchmark con el commit publicado y permite descargarlo", async (t) => {
+  const temp = await mkdtemp(path.join(tmpdir(), "lsdfs-web-report-"));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const commit = "a".repeat(40);
+  const server = createServer({ resultsDir: temp, publicOrigin: "https://demo.onrender.com", deployedCommit: commit });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  assert.equal((await fetch(`${base}/api/benchmark/report`)).status, 404);
+  const post = origin => fetch(`${base}/api/benchmark`, { method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify({ volume: 1 }) });
+  assert.equal((await post("https://otro.example")).status, 403);
+  const response = await post("https://demo.onrender.com");
+  assert.equal(response.status, 200);
+  const report = await response.json();
+  assert.equal(report.commit, commit);
+  assert.ok(report.rows.some(row => row.operacion === "PACK"));
+  const download = await fetch(`${base}/api/benchmark/report`);
+  assert.match(download.headers.get("content-disposition"), /attachment/);
+  assert.match(await download.text(), /PACK\t1\t42/);
+});

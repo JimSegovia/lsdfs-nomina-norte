@@ -58,9 +58,10 @@ async function readBody(req) {
   return JSON.parse(body);
 }
 
-export function createServer({ run = execute, dataDir = path.join(root, "datos", "conjunto"), outputDir = path.join(root, "datos", "salidas-web"), resultsDir = path.join(root, "resultados") } = {}) {
+export function createServer({ run = execute, dataDir = path.join(root, "datos", "conjunto"), outputDir = path.join(root, "datos", "salidas-web"), resultsDir = path.join(root, "resultados"), publicOrigin = process.env.RENDER_EXTERNAL_URL, deployedCommit = process.env.RENDER_GIT_COMMIT } = {}) {
   let busy = false;
   let latestReport = null;
+  let latestReportContents = null;
   const sourceFor = table => path.join(dataDir, `${table}.tsv`);
   const callJava = (main, args, timeout = 30000) => run(java(), ["-Dfile.encoding=UTF-8", "-cp", path.join(root, "out"), main, ...args], { timeout, maxBuffer: 1024 * 1024 });
   return http.createServer(async (req, res) => {
@@ -85,8 +86,13 @@ export function createServer({ run = execute, dataDir = path.join(root, "datos",
         return json(res, 200, await scan(sourceFor(table.data), table.data, Number(offsetText), 25));
       }
       if (req.method === "GET" && url.pathname === "/api/benchmark") return json(res, 200, latestReport);
+      if (req.method === "GET" && url.pathname === "/api/benchmark/report") {
+        if (latestReportContents === null) return json(res, 404, { error: "Todavía no hay un reporte" });
+        res.writeHead(200, { "Content-Type": "text/tab-separated-values; charset=utf-8", "Content-Disposition": "attachment; filename=mediciones.tsv", "Cache-Control": "no-store" });
+        return res.end(latestReportContents);
+      }
       if (req.method === "POST" && ["/api/index", "/api/pack", "/api/benchmark"].includes(url.pathname)) {
-        if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return json(res, 403, { error: "Origen no permitido" });
+        if (req.headers.origin && req.headers.origin !== (publicOrigin || `http://${req.headers.host}`)) return json(res, 403, { error: "Origen no permitido" });
         let body;
         try { body = await readBody(req); } catch { return json(res, 400, { error: "Solicitud JSON inválida" }); }
         const parsed = (url.pathname === "/api/benchmark" ? benchmarkSchema : operationSchema).safeParse(body);
@@ -95,16 +101,24 @@ export function createServer({ run = execute, dataDir = path.join(root, "datos",
         busy = true;
         try {
           if (url.pathname === "/api/benchmark") {
-            const { stdout: commit } = await run("git", ["rev-parse", "HEAD"], { cwd: root });
-            const { stdout: changes } = await run("git", ["status", "--porcelain"], { cwd: root });
+            let commit = deployedCommit;
+            let dirty = false;
+            if (!commit) {
+              const result = await run("git", ["rev-parse", "HEAD"], { cwd: root });
+              commit = result.stdout.trim();
+              const changes = await run("git", ["status", "--porcelain"], { cwd: root });
+              dirty = Boolean(changes.stdout.trim());
+            }
             const dir = resultsDir;
             await mkdir(dir, { recursive: true });
             const report = path.join(dir, `web-${randomUUID()}.tsv`);
-            await callJava("lsdfs.OperacionesWeb", ["benchmark", report, String(parsed.data.volume), commit.trim()], 180000);
-            const lines = (await readFile(report, "utf8")).trimEnd().split(/\r?\n/);
+            await callJava("lsdfs.OperacionesWeb", ["benchmark", report, String(parsed.data.volume), commit], 180000);
+            const contents = await readFile(report, "utf8");
+            const lines = contents.trimEnd().split(/\r?\n/);
             const headers = lines.shift().split("\t");
-            latestReport = { report: path.relative(root, report), commit: commit.trim(), dirty: Boolean(changes.trim()),
+            latestReport = { report: path.relative(root, report), commit, dirty,
               rows: lines.map(line => Object.fromEntries(line.split("\t").map((value, i) => [headers[i], value]))) };
+            latestReportContents = contents;
             return json(res, 200, latestReport);
           }
           const { table, threads } = parsed.data;
@@ -137,5 +151,6 @@ export function createServer({ run = execute, dataDir = path.join(root, "datos",
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 3000);
-  createServer().listen(port, "127.0.0.1", () => console.log(`Servidor local: http://127.0.0.1:${port}`));
+  const host = process.env.HOST || "127.0.0.1";
+  createServer().listen(port, host, () => console.log(`Servidor escuchando en ${host}:${port}`));
 }

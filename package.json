@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build:web": "esbuild demo/search.js --bundle --format=iife --outfile=demo/search.bundle.js",
-    "start": "node app/cloud/server.js",
+    "start": "java -cp out lsdfs.ServidorWeb",
     "test": "node --test tests/api.test.js"
   },
   "dependencies": {

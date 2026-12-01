@@ -9,7 +9,7 @@ Prototipo académico de Recursos Humanos para comparar la indexación y la compa
 | [`src/lsdfs/`](src/lsdfs/) | Indexación, generación y benchmark en Java 17 sobre TSV UTF-8 |
 | [`app/`](app/) | Prototipo de compactación en Python sobre JSONL |
 | [`app/cloud/`](app/cloud/) | API, coordinación de trabajos y despliegue |
-| [`demo/`](demo/) | Maqueta web navegable. Abrir `index.html` en el navegador. |
+| [`demo/`](demo/) | Interfaz web conectada a la API local. Consulta las [instrucciones de ejecución](app/cloud/README.md). |
 | [`ejemplos/`](ejemplos/) | Muestra pequeña de registros JSONL sintéticos |
 | [`tests/`](tests/) | Pruebas de los módulos |
 | [`docs/`](docs/) | Contrato de datos y funciones |

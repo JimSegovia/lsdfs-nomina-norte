@@ -1,0 +1,11 @@
+.git
+.atl
+.env
+.env.*
+node_modules
+out
+datos
+resultados
+demo/search.bundle.js
+__pycache__
+.pytest_cache

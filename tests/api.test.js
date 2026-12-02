@@ -1,77 +1,71 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "../app/cloud/server.js";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
+import net from "node:net";
+import { once } from "node:events";
 
-test("API valida consultas y transforma las filas devueltas por INDEX", async (t) => {
-  const calls = [];
-  const server = createServer({ run: async (...args) => {
-    calls.push(args);
-    return { stdout: "0\t00000001\tLucía\t35\t0001\n" };
-  } });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => server.close());
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const invalid = await fetch(`${base}/api/records?table=../empleados&key=1`);
-  assert.equal(invalid.status, 400);
-  assert.equal(calls.length, 0);
-  const response = await fetch(`${base}/api/records?table=empleados&key=00000001`);
-  assert.deepEqual(await response.json(), { records: [{ dni: "00000001", nombre: "Lucía", edad: "35", area: "0001", eliminado: false }] });
-  assert.equal(calls[0][1].at(-1), "00000001");
-});
-
-test("INDEX y PACK reales conservan los registros activos y su índice", async (t) => {
-  const temp = await mkdtemp(path.join(tmpdir(), "lsdfs-web-test-"));
-  t.after(() => rm(temp, { recursive: true, force: true }));
-  const source = path.join(temp, "empleados.tsv");
+test("API Java integra búsqueda, INDEX, PACK y descarga de mediciones", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lsdfs-java-api-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const source = path.join(dir, "empleados.tsv");
   const original = "0\t00000001\tAna\t35\t0001\n1\t00000002\tJosé\t28\t0002\n0\t00000001\tLucía\t40\t0001\n";
   await writeFile(source, original);
-  const server = createServer({ dataDir: temp, outputDir: temp });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => server.close());
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const params = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ table: "empleados", threads: 2 }) };
+  for (const table of ["planillas", "asistencias", "areas"]) await writeFile(path.join(dir, `${table}.tsv`), "");
+  const socket = net.createServer();
+  socket.listen(0, "127.0.0.1");
+  await once(socket, "listening");
+  const port = socket.address().port;
+  await new Promise(resolve => socket.close(resolve));
+  const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, "bin", "java") : "java";
+  const commit = "a".repeat(40);
+  const server = spawn(java, ["-Dfile.encoding=UTF-8", "-cp", "out", "lsdfs.ServidorWeb"], {
+    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", APP_DATA_DIR: dir,
+      APP_OUTPUT_DIR: dir, APP_RESULTS_DIR: dir, RENDER_EXTERNAL_URL: "https://demo.onrender.com", RENDER_GIT_COMMIT: commit },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(async () => { if (server.exitCode === null) { server.kill(); await once(server, "exit"); } });
+  let errors = "";
+  server.stderr.on("data", chunk => { errors += chunk; });
+  const base = `http://127.0.0.1:${port}`;
+  let ready = false;
+  for (let i = 0; i < 100; i++) {
+    try { ready = (await fetch(`${base}/api/summary`)).ok; if (ready) break; } catch { /* Servidor iniciando. */ }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.ok(ready, `Servidor no inició: ${errors}`);
+  const post = (route, body, origin = "https://demo.onrender.com") => fetch(`${base}/api/${route}`, {
+    method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
   const listing = await (await fetch(`${base}/api/records?table=empleados`)).json();
   assert.equal(listing.total, 3);
   assert.equal(listing.eliminados, 1);
   const found = await (await fetch(`${base}/api/records?table=empleados&key=00000001`)).json();
-  assert.equal(found.records.length, 2);
+  assert.deepEqual(found.records.map(row => row.nombre), ["Ana", "Lucía"]);
   const removed = await (await fetch(`${base}/api/records?table=empleados&key=00000002`)).json();
   assert.equal(removed.records.length, 0);
-  const badOperation = await fetch(`${base}/api/pack`, { ...params, body: JSON.stringify({ table: "empleados", threads: 3 }) });
-  assert.equal(badOperation.status, 400);
-  const indexResponse = await fetch(`${base}/api/index`, params);
+  assert.equal((await fetch(`${base}/api/records?table=../empleados&key=1`)).status, 400);
+  assert.equal((await fetch(`${base}/api/records`)).status, 400);
+  assert.equal((await post("pack", { table: "empleados", threads: 3 })).status, 400);
+  assert.equal((await post("pack", { table: "empleados", threads: 2 }, "https://otro.example")).status, 403);
+  const indexResponse = await post("index", { table: "empleados", threads: 2 });
   assert.equal(indexResponse.status, 200);
   const index = await indexResponse.json();
-  const response = await fetch(`${base}/api/pack`, params);
+  const response = await post("pack", { table: "empleados", threads: 2 });
   assert.equal(response.status, 200);
   const packed = await response.json();
   assert.equal(packed.activos, 2);
   assert.equal(packed.eliminados, 1);
   assert.equal(await readFile(source, "utf8"), original);
   assert.equal(await readFile(packed.compactado, "utf8"), original.split("\n").filter(line => line.startsWith("0\t")).join("\n") + "\n");
-  const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, "bin", "java") : "java";
   const output = execFileSync(java, ["-Dfile.encoding=UTF-8", "-cp", "out", "lsdfs.WebIntegrationPrueba", source, index.indice, packed.compactado, packed.indice], { encoding: "utf8" });
   assert.match(output, /WebIntegrationPrueba: OK/);
-});
-
-test("despliegue HTTPS ejecuta el benchmark con el commit publicado y permite descargarlo", async (t) => {
-  const temp = await mkdtemp(path.join(tmpdir(), "lsdfs-web-report-"));
-  t.after(() => rm(temp, { recursive: true, force: true }));
-  const commit = "a".repeat(40);
-  const server = createServer({ resultsDir: temp, publicOrigin: "https://demo.onrender.com", deployedCommit: commit });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => server.close());
-  const base = `http://127.0.0.1:${server.address().port}`;
   assert.equal((await fetch(`${base}/api/benchmark/report`)).status, 404);
-  const post = origin => fetch(`${base}/api/benchmark`, { method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify({ volume: 1 }) });
-  assert.equal((await post("https://otro.example")).status, 403);
-  const response = await post("https://demo.onrender.com");
-  assert.equal(response.status, 200);
-  const report = await response.json();
+  const benchmark = await post("benchmark", { volume: 1 });
+  assert.equal(benchmark.status, 200);
+  const report = await benchmark.json();
   assert.equal(report.commit, commit);
   assert.ok(report.rows.some(row => row.operacion === "PACK"));
   const download = await fetch(`${base}/api/benchmark/report`);

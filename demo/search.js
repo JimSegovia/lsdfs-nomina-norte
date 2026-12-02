@@ -93,12 +93,12 @@ async function processing() {
 }
 
 async function performance() {
-  container.innerHTML = heading("Rendimiento", "Ejecuta una medición local de INDEX, búsqueda y PACK con datos generados.") +
-    `<div class="panel detail"><form id="benchmark-form" class="controls"><label>Registros<input type="number" name="volume" min="1" max="10000" value="1000" required></label><button class="primary" type="submit">Ejecutar medición</button></form><p>Prueba local: semilla 42, 10 % de bajas y tres repeticiones. PACK incluye la reconstrucción del índice.</p><p id="benchmark-status" aria-live="polite"></p><div id="benchmark-results"></div></div>`;
+  container.innerHTML = heading("Rendimiento", "Ejecuta una medición de INDEX, búsqueda y PACK con datos generados.") +
+    `<div class="panel detail"><form id="benchmark-form" class="controls"><label>Registros<input type="number" name="volume" min="1" max="10000" value="1000" required></label><button class="primary" type="submit">Ejecutar medición</button></form><p>Semilla 42, 10 % de bajas y tres repeticiones. PACK incluye la reconstrucción del índice.</p><p id="benchmark-status" aria-live="polite"></p><div id="benchmark-results"></div></div>`;
   const form = container.querySelector("#benchmark-form"), status = container.querySelector("#benchmark-status"), results = container.querySelector("#benchmark-results");
   function render(data) {
     if (!data) { status.textContent = "Todavía no hay mediciones en esta sesión."; return; }
-    status.textContent = `Reporte: ${data.report} · commit base: ${data.commit}${data.dirty ? " · árbol con cambios sin confirmar" : ""}`;
+    status.textContent = `Reporte: ${data.report} · commit base: ${data.commit}${data.dirty ? " · versión local sin verificar" : ""}`;
     const rows = data.rows.filter(row => row.repeticion === "1").map(row => ({ operacion: row.operacion, volumen: row.volumen, modo: row.modo, hilos: row.hilos, mediana_segundos: row.mediana_segundos, speedup: row.speedup, eficiencia: row.eficiencia }));
     results.innerHTML = `<p class="note"><a href="/api/benchmark/report" download>Descargar reporte TSV</a></p>${recordsTable(rows)}`;
   }

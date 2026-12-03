@@ -1,0 +1,52 @@
+name: Benchmark Java de 100 000 registros
+
+on:
+  push:
+    branches: [pruebas/benchmark-100k]
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compilar y verificar los módulos
+        run: |
+          javac --release 17 -encoding UTF-8 -Xlint:all -d out src/lsdfs/*.java tests/java/lsdfs/*.java
+          for test in IndexacionPrueba CompactacionPrueba GeneradorPrueba BenchmarkPrueba; do
+            java -cp out "lsdfs.$test"
+          done
+      - name: Medir INDEX y PACK
+        run: |
+          mkdir -p evidencia
+          java -version > evidencia/entorno.txt 2>&1
+          lscpu >> evidencia/entorno.txt
+          echo "Commit: $GITHUB_SHA" >> evidencia/entorno.txt
+          cat > /tmp/Medir.java <<'JAVA'
+          import java.nio.file.Path;
+          import lsdfs.Benchmark;
+          import lsdfs.Compactacion;
+
+          class Medir {
+              public static void main(String[] args) throws Exception {
+                  Benchmark.ejecutar(Path.of("evidencia/mediciones-100000.tsv"),
+                          new int[] {100_000}, 42L, 0.1, args[0], Compactacion::compactar);
+              }
+          }
+          JAVA
+          java --class-path out /tmp/Medir.java "$GITHUB_SHA"
+          awk -F '\t' 'NR == 1 || $7 == 1' evidencia/mediciones-100000.tsv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lsdfs-benchmark-100000
+          path: evidencia/
+          if-no-files-found: error

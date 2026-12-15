@@ -7,4 +7,4 @@ export const searchSchema = z.object({
 
 export const tableSchema = z.enum(["empleados", "planillas", "asistencias", "areas"]);
 export const operationSchema = z.object({ table: tableSchema, threads: z.number().int().min(0).max(2) }).strict();
-export const benchmarkSchema = z.object({ volume: z.number().int().min(1).max(10000) }).strict();
+export const benchmarkSchema = z.object({ table: tableSchema }).strict();

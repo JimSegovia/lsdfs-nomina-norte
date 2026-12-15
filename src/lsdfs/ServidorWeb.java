@@ -8,11 +8,14 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
@@ -27,7 +30,7 @@ public final class ServidorWeb {
             "areas", List.of("codigo", "nombre", "jefe"));
     private static final Map<String, String> ARCHIVOS = Map.of(
             "/", "index.html", "/style.css", "style.css", "/search.bundle.js", "search.bundle.js");
-    private static final Pattern PROPIEDAD = Pattern.compile("\\s*\"(table|threads|volume)\"\\s*:\\s*(\"[a-z]+\"|[0-9]+)\\s*");
+    private static final Pattern PROPIEDAD = Pattern.compile("\\s*\"(table|threads)\"\\s*:\\s*(\"[a-z]+\"|[0-9]+)\\s*");
     private final Path datos;
     private final Path salidas;
     private final Path resultados;
@@ -35,6 +38,8 @@ public final class ServidorWeb {
     private final String origenPublico;
     private final String commit;
     private final AtomicBoolean ocupado = new AtomicBoolean();
+    private final Map<String, RepositorioBinario.Version> originales = new LinkedHashMap<>();
+    private final Map<String, RepositorioBinario.Version> versiones = new ConcurrentHashMap<>();
     private volatile Map<String, Object> ultimoReporte;
     private volatile String reporteTsv;
 
@@ -49,6 +54,18 @@ public final class ServidorWeb {
     }
 
     public HttpServer iniciar(String host, int puerto) throws IOException {
+        for (String tabla : CAMPOS.keySet()) {
+            var original = RepositorioBinario.cargar(datos.resolve(tabla));
+            originales.put(tabla, original);
+            Path referencia = salidas.resolve(tabla).resolve("activa");
+            if (Files.exists(referencia)) {
+                String id = Files.readString(referencia).strip();
+                if (!id.matches("[0-9a-f-]{36}")) throw new IOException("Versión inválida para " + tabla);
+                versiones.put(tabla, RepositorioBinario.cargar(referencia.getParent().resolve(id)));
+            } else {
+                versiones.put(tabla, original);
+            }
+        }
         HttpServer servidor = HttpServer.create(new InetSocketAddress(host, puerto), 0);
         servidor.createContext("/", this::atender);
         servidor.setExecutor(Executors.newFixedThreadPool(8));
@@ -68,7 +85,7 @@ public final class ServidorWeb {
                     case "/api/benchmark/report" -> descargar(exchange);
                     default -> archivo(exchange, ruta);
                 }
-            } else if (metodo.equals("POST") && List.of("/api/index", "/api/pack", "/api/benchmark").contains(ruta)) {
+            } else if (metodo.equals("POST") && List.of("/api/index", "/api/pack", "/api/split", "/api/benchmark").contains(ruta)) {
                 procesar(exchange, ruta);
             } else {
                 responderJson(exchange, 405, Map.of("error", "Método no permitido"));
@@ -83,64 +100,58 @@ public final class ServidorWeb {
         }
     }
 
-    private Path fuente(String tabla) {
+    private RepositorioBinario.Version version(String tabla) {
         if (tabla == null || !CAMPOS.containsKey(tabla)) throw new IllegalArgumentException("Tabla inválida");
-        return datos.resolve(tabla + ".tsv");
+        return versiones.get(tabla);
     }
 
-    private Map<String, Object> fila(String tabla, String linea) throws IOException {
-        String[] partes = linea.split("\t", -1);
+    private Map<String, Object> fila(String tabla, RepositorioBinario.Registro registro) throws IOException {
+        String[] partes = registro.contenido().split("\t", -1);
         List<String> campos = CAMPOS.get(tabla);
-        if (partes.length != campos.size() + 1 || !(partes[0].equals("0") || partes[0].equals("1"))) {
-            throw new IOException("Fila TSV inválida en " + tabla);
-        }
+        if (partes.length != campos.size()) throw new IOException("Registro inválido en " + tabla);
         Map<String, Object> resultado = new LinkedHashMap<>();
-        for (int i = 0; i < campos.size(); i++) resultado.put(campos.get(i), partes[i + 1]);
-        resultado.put("eliminado", partes[0].equals("1"));
+        for (int i = 0; i < campos.size(); i++) resultado.put(campos.get(i), partes[i]);
+        resultado.put("eliminado", registro.eliminado());
+        resultado.put("archivo", registro.archivo());
+        resultado.put("offsetBytes", registro.byteInicio());
         return resultado;
     }
 
-    private Map<String, Object> recorrer(String tabla, int offset, int limite) throws IOException {
-        int total = 0, activos = 0;
-        List<Map<String, Object>> filas = new ArrayList<>();
-        try (var lector = Files.newBufferedReader(fuente(tabla), StandardCharsets.UTF_8)) {
-            String linea;
-            while ((linea = lector.readLine()) != null) {
-                Map<String, Object> registro = fila(tabla, linea);
-                if (total >= offset && filas.size() < limite) filas.add(registro);
-                total++;
-                if (!(boolean) registro.get("eliminado")) activos++;
-            }
+    private static Map<String, Object> estadisticas(RepositorioBinario.Version version) {
+        List<Map<String, Object>> archivos = new ArrayList<>();
+        for (var segmento : version.segmentos()) {
+            archivos.add(Map.of("nombre", segmento.archivo().getFileName().toString(), "bytes", segmento.bytes()));
         }
-        return Map.of("total", total, "activos", activos, "eliminados", total - activos, "records", filas);
+        return Map.of("total", version.total(), "activos", version.activos(),
+                "eliminados", version.total() - version.activos(), "bytes", version.bytes(), "archivos", archivos);
     }
 
     private void resumen(HttpExchange exchange) throws IOException {
         Map<String, Object> tablas = new LinkedHashMap<>();
-        for (String tabla : List.of("empleados", "planillas", "asistencias", "areas")) tablas.put(tabla, recorrer(tabla, 0, 0));
+        for (String tabla : List.of("empleados", "planillas", "asistencias", "areas")) tablas.put(tabla, estadisticas(version(tabla)));
         responderJson(exchange, 200, Map.of("tables", tablas));
     }
 
     private void registros(HttpExchange exchange) throws IOException {
         Map<String, String> consulta = parametros(exchange.getRequestURI().getRawQuery());
         String tabla = consulta.get("table");
-        Path origen = fuente(tabla);
+        var version = version(tabla);
+        List<RepositorioBinario.Registro> registros;
+        Map<String, Object> datos = new LinkedHashMap<>();
         if (!consulta.containsKey("key")) {
             String valor = consulta.getOrDefault("offset", "0");
             if (!valor.matches("[0-9]{1,8}")) throw new IllegalArgumentException();
-            responderJson(exchange, 200, recorrer(tabla, Integer.parseInt(valor), 25));
-            return;
+            registros = RepositorioBinario.pagina(version, Integer.parseInt(valor), 25);
+            datos.putAll(estadisticas(version));
+        } else {
+            String clave = consulta.get("key").trim();
+            if (!clave.matches("[0-9]{1,64}")) throw new IllegalArgumentException();
+            registros = RepositorioBinario.buscar(version, clave);
         }
-        String clave = consulta.get("key").trim();
-        if (!clave.matches("[0-9]{1,64}")) throw new IllegalArgumentException();
-        Path indice = Files.createTempFile("lsdfs-web-index-", ".tsv");
-        try {
-            String campo = tabla.equals("areas") ? "codigo" : "dni";
-            Indexacion.construir(origen, campo, indice, 0);
-            List<Map<String, Object>> filas = new ArrayList<>();
-            for (String linea : Indexacion.buscar(origen, indice, campo, clave)) filas.add(fila(tabla, linea));
-            responderJson(exchange, 200, Map.of("records", filas));
-        } finally { Files.deleteIfExists(indice); }
+        List<Map<String, Object>> filas = new ArrayList<>();
+        for (var registro : registros) filas.add(fila(tabla, registro));
+        datos.put("records", filas);
+        responderJson(exchange, 200, datos);
     }
 
     private void procesar(HttpExchange exchange, String ruta) throws Exception {
@@ -161,45 +172,101 @@ public final class ServidorWeb {
         else if (tipo.toLowerCase(java.util.Locale.ROOT).startsWith("application/x-www-form-urlencoded")) campos = parametros(cuerpo);
         else throw new IllegalArgumentException();
         boolean benchmark = ruta.equals("/api/benchmark");
-        if (!campos.keySet().equals(benchmark ? java.util.Set.of("volume") : java.util.Set.of("table", "threads"))) throw new IllegalArgumentException();
+        if (!campos.keySet().equals(benchmark ? java.util.Set.of("table") : java.util.Set.of("table", "threads"))) throw new IllegalArgumentException();
         String tabla = campos.get("table");
-        if (!benchmark) fuente(tabla);
-        String numero = campos.get(benchmark ? "volume" : "threads");
-        if (numero == null || !numero.matches("[0-9]{1,5}")) throw new IllegalArgumentException();
-        int valor = Integer.parseInt(numero);
-        if (benchmark ? valor < 1 || valor > 10000 : valor > 2) throw new IllegalArgumentException();
+        version(tabla);
+        String numero = campos.getOrDefault("threads", "0");
+        if (!numero.matches("[0-2]")) throw new IllegalArgumentException();
+        int hilos = Integer.parseInt(numero);
         if (!ocupado.compareAndSet(false, true)) {
             responderJson(exchange, 409, Map.of("error", "Hay otra operación en curso"));
             return;
         }
         try {
-            if (benchmark) { medir(exchange, valor); return; }
-            Files.createDirectories(salidas);
-            String base = tabla + "-" + UUID.randomUUID();
-            Path indice = salidas.resolve(base + ".indice.tsv");
-            String campo = tabla.equals("areas") ? "codigo" : "dni";
+            if (benchmark) { medir(exchange, tabla); return; }
+            var actual = version(tabla);
+            if (ruta.equals("/api/split")) {
+                long divisibles = Arrays.stream(actual.segmentos()).filter(s -> s.posiciones().length > 1).count();
+                if (divisibles == 0 || divisibles + actual.segmentos().length > 64) {
+                    responderJson(exchange, 422, Map.of("error", divisibles == 0
+                            ? "Se necesitan al menos dos registros en un archivo para dividirlo."
+                            : "La división superaría los 64 archivos por tabla. Puedes unirlos con PACK."));
+                    return;
+                }
+            }
+            Path carpeta = Files.createDirectories(salidas.resolve(tabla));
+            Path destino = Files.createDirectory(carpeta.resolve(UUID.randomUUID().toString()));
+            Path indice = destino.resolve("indice.bin");
             if (ruta.equals("/api/index")) {
-                Indexacion.construir(fuente(tabla), campo, indice, valor);
-                responderJson(exchange, 200, Map.of("indice", indice.toString(), "bytes", Files.size(indice)));
+                var indexada = RepositorioBinario.indexar(actual, hilos);
+                RepositorioBinario.guardarIndice(indexada, indice);
+                versiones.put(tabla, indexada);
+                responderJson(exchange, 200, Map.of("indice", indice.toString(), "bytes", Files.size(indice),
+                        "archivos", actual.segmentos().length));
             } else {
-                Path salida = salidas.resolve(base + ".compactado.tsv");
-                Compactacion.Resumen resumen = Compactacion.compactar(fuente(tabla), salida, valor);
-                Indexacion.construir(salida, campo, indice, valor);
-                responderJson(exchange, 200, Map.of("compactado", salida.toString(), "indice", indice.toString(),
-                        "activos", resumen.activos, "eliminados", resumen.eliminados,
-                        "bytesAntes", resumen.bytesAntes, "bytesDespues", resumen.bytesDespues));
+                var nueva = ruta.equals("/api/pack")
+                        ? RepositorioBinario.compactar(actual, destino, hilos)
+                        : RepositorioBinario.dividir(actual, destino, hilos);
+                RepositorioBinario.guardarIndice(nueva, indice);
+                Path temporal = Files.createTempFile(carpeta, "activa-", ".tmp");
+                try {
+                    Files.writeString(temporal, destino.getFileName().toString());
+                    Files.move(temporal, carpeta.resolve("activa"), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } finally {
+                    Files.deleteIfExists(temporal);
+                }
+                versiones.put(tabla, nueva);
+                responderJson(exchange, 200, Map.of("indice", indice.toString(),
+                        "activos", nueva.activos(), "eliminados", actual.total() - nueva.total(),
+                        "bytesAntes", actual.bytes(), "bytesDespues", nueva.bytes(),
+                        "archivosAntes", actual.segmentos().length, "archivosDespues", nueva.segmentos().length,
+                        "archivos", estadisticas(nueva).get("archivos")));
             }
         } finally { ocupado.set(false); }
     }
 
-    private void medir(HttpExchange exchange, int volumen) throws Exception {
-        if (commit == null || !commit.matches("[0-9a-fA-F]{40}|[0-9a-fA-F]{64}")) {
-            throw new IOException("Configura RENDER_GIT_COMMIT o APP_COMMIT con el hash completo");
-        }
+    private void medir(HttpExchange exchange, String tabla) throws Exception {
+        String revision = commit == null ? "local" : commit;
+        var original = originales.get(tabla);
         Files.createDirectories(resultados);
         Path reporte = resultados.resolve("web-" + UUID.randomUUID() + ".tsv");
-        Benchmark.ejecutar(reporte, new int[] {volumen}, 42L, 0.1, commit, Compactacion::compactar);
-        String texto = Files.readString(reporte, StandardCharsets.UTF_8);
+        StringBuilder mediciones = new StringBuilder("operacion\ttabla\tvolumen\tarchivos\tbytes\tmodo\thilos\trepeticion\tsegundos\tmediana_segundos\tspeedup\teficiencia\tvcpu\tcommit\n");
+        for (String operacion : List.of("INDEX", "PACK")) {
+            double base = 0;
+            for (int hilos = 0; hilos <= 2; hilos++) {
+                double[] tiempos = new double[3];
+                for (int i = -1; i < tiempos.length; i++) {
+                    Path temporal = Files.createTempDirectory(resultados, "medicion-");
+                    try {
+                        long inicio = System.nanoTime();
+                        var procesada = operacion.equals("INDEX") ? RepositorioBinario.indexar(original, hilos)
+                                : RepositorioBinario.compactar(original, temporal, hilos);
+                        RepositorioBinario.guardarIndice(procesada, temporal.resolve("indice.bin"));
+                        if (i >= 0) tiempos[i] = Math.max(1, System.nanoTime() - inicio) / 1_000_000_000.0;
+                    } finally {
+                        try (var archivos = Files.newDirectoryStream(temporal)) {
+                            for (Path archivo : archivos) Files.delete(archivo);
+                        }
+                        Files.delete(temporal);
+                    }
+                }
+                double[] ordenados = tiempos.clone();
+                Arrays.sort(ordenados);
+                double mediana = ordenados[1];
+                if (hilos == 0) base = mediana;
+                int trabajadores = Math.max(1, hilos);
+                for (int i = 0; i < tiempos.length; i++) {
+                    mediciones.append(String.format(java.util.Locale.ROOT,
+                            "%s\t%s\t%d\t%d\t%d\t%s\t%d\t%d\t%.9f\t%.9f\t%.4f\t%.4f\t%d\t%s%n",
+                            operacion, tabla, original.total(), original.segmentos().length, original.bytes(),
+                            hilos == 0 ? "secuencial" : "paralelo", trabajadores, i + 1,
+                            tiempos[i], mediana, base / mediana, base / mediana / trabajadores,
+                            Runtime.getRuntime().availableProcessors(), revision));
+                }
+            }
+        }
+        String texto = mediciones.toString().replace("\r\n", "\n");
+        Files.writeString(reporte, texto, StandardCharsets.UTF_8);
         String[] lineas = texto.split("\n");
         String[] cabeceras = lineas[0].split("\t", -1);
         List<Map<String, String>> filas = new ArrayList<>();
@@ -209,7 +276,7 @@ public final class ServidorWeb {
             for (int j = 0; j < cabeceras.length; j++) fila.put(cabeceras[j], valores[j]);
             filas.add(fila);
         }
-        Map<String, Object> resultado = Map.of("report", reporte.toString(), "commit", commit, "dirty", origenPublico == null, "rows", filas);
+        Map<String, Object> resultado = Map.of("report", reporte.toString(), "commit", revision, "dirty", origenPublico == null, "rows", filas);
         reporteTsv = texto;
         ultimoReporte = resultado;
         responderJson(exchange, 200, resultado);
@@ -307,7 +374,7 @@ public final class ServidorWeb {
         String host = env.getOrDefault("HOST", "127.0.0.1");
         int puerto = Integer.parseInt(env.getOrDefault("PORT", "3000"));
         String commit = env.getOrDefault("RENDER_GIT_COMMIT", env.get("APP_COMMIT"));
-        ServidorWeb app = new ServidorWeb(Path.of(env.getOrDefault("APP_DATA_DIR", "datos/conjunto")),
+        ServidorWeb app = new ServidorWeb(Path.of(env.getOrDefault("APP_DATA_DIR", "dataset")),
                 Path.of(env.getOrDefault("APP_OUTPUT_DIR", "datos/salidas-web")),
                 Path.of(env.getOrDefault("APP_RESULTS_DIR", "resultados")), Path.of("demo"),
                 env.get("RENDER_EXTERNAL_URL"), commit);

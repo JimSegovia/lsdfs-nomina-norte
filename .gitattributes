@@ -1,1 +1,2 @@
 *.jsonl text eol=lf
+*.bin binary

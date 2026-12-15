@@ -11,6 +11,7 @@ const options = () => Object.entries(tables).map(([key, label]) => `<option valu
 const heading = (title, text) => `<div class="intro"><h1 id="titulo">${title}</h1><p>${text}</p></div>`;
 const cards = stats => `<div class="cards"><div class="card">Total<strong>${stats.total}</strong></div><div class="card">Activos<strong>${stats.activos}</strong></div><div class="card">Marcados<strong>${stats.eliminados}</strong></div></div>`;
 const message = text => `<p class="empty">${escape(text)}</p>`;
+const bytes = value => `${new Intl.NumberFormat("es-PE").format(value)} bytes`;
 
 async function api(url, body) {
   const response = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
@@ -32,13 +33,13 @@ async function overview() {
   if (id !== requestId) return;
   const total = Object.values(data).reduce((sum, item) => ({ total: sum.total + item.total, activos: sum.activos + item.activos, eliminados: sum.eliminados + item.eliminados }), { total: 0, activos: 0, eliminados: 0 });
   container.innerHTML = heading("Resumen del repositorio", "Estado actual de los archivos de datos.") + cards(total) +
-    `<div class="section-heading"><h2>Archivos disponibles</h2></div><div class="collections">${Object.entries(data).map(([key, stats]) => `<button class="collection" data-open-table="${key}"><strong>${tables[key]}</strong><span class="collection-count">${stats.total} registros</span><span class="collection-meta">${stats.activos} activos · ${stats.eliminados} marcados</span></button>`).join("")}</div>`;
+    `<div class="section-heading"><h2>Tablas y archivos físicos</h2></div><div class="collections">${Object.entries(data).map(([key, stats]) => `<button class="collection" data-open-table="${key}"><strong>${tables[key]}</strong><span class="collection-count">${stats.total} registros</span><span class="collection-meta">${stats.archivos.length} archivos · ${bytes(stats.bytes)}</span></button>`).join("")}</div>`;
   container.querySelectorAll("[data-open-table]").forEach(button => button.addEventListener("click", () => { selected = button.dataset.openTable; offset = 0; navigate("registros"); }));
 }
 
 async function records() {
-  container.innerHTML = heading("Registros", "Explora los archivos y busca por DNI o código exacto mediante INDEX.") +
-    `<div class="panel"><form id="search-form" class="controls"><label>Archivo<select name="table">${options()}</select></label><label>Identificador exacto<input name="key" inputmode="numeric" maxlength="64" placeholder="DNI o código"></label><button class="primary" type="submit">Buscar con INDEX</button><button class="primary" type="button" id="show-all">Ver todos</button></form><div id="record-status" aria-live="polite"></div><div id="record-list"></div><div class="controls"><button type="button" id="prev">Anterior</button><button type="button" id="next">Siguiente</button></div></div>`;
+  container.innerHTML = heading("Registros", "Busca por DNI o código. Cada resultado indica el archivo físico y el byte de inicio.") +
+    `<div class="panel"><form id="search-form" class="controls"><label>Tabla<select name="table">${options()}</select></label><label>Identificador exacto<input name="key" inputmode="numeric" maxlength="64" placeholder="DNI o código"></label><button class="primary" type="submit">Buscar con INDEX</button><button class="primary" type="button" id="show-all">Ver todos</button></form><div id="record-status" aria-live="polite"></div><div id="record-list"></div><div class="controls"><button type="button" id="prev">Anterior</button><button type="button" id="next">Siguiente</button></div></div>`;
   const form = container.querySelector("#search-form");
   const status = container.querySelector("#record-status");
   const list = container.querySelector("#record-list");
@@ -74,38 +75,46 @@ async function records() {
 }
 
 async function processing() {
-  container.innerHTML = heading("Procesamiento", "Construye un índice o compacta una copia y reconstruye su índice.") +
-    `<div class="panel detail"><form id="operation-form" class="controls"><label>Archivo<select name="table">${options()}</select></label><label>Modo<select name="threads"><option value="0">Secuencial</option><option value="1">Paralelo · 1 trabajador</option><option value="2">Paralelo · 2 trabajadores</option></select></label><button class="primary" type="submit" name="action" value="index">Construir INDEX</button><button class="primary" type="submit" name="action" value="pack">Ejecutar PACK + INDEX</button></form><p>PACK crea archivos nuevos; el archivo original no se modifica.</p><p id="operation-result" aria-live="polite"></p></div>`;
+  container.innerHTML = heading("Procesamiento", "INDEX organiza las búsquedas. PACK une los archivos y elimina los registros marcados. Dividir reparte los registros en archivos nuevos.") +
+    `<div class="panel detail"><form id="operation-form" class="controls"><label>Tabla<select name="table">${options()}</select></label><label>Modo<select name="threads"><option value="0">Secuencial</option><option value="1">Paralelo · 1 trabajador</option><option value="2">Paralelo · 2 trabajadores</option></select></label><button class="primary" type="submit" name="action" value="index">Reconstruir INDEX</button><button class="primary" type="submit" name="action" value="pack">Unir y compactar con PACK</button><button class="primary" type="submit" name="action" value="split">Dividir archivos</button></form><p>Las consultas usan los archivos y el índice publicados por la última operación.</p><p id="operation-result" aria-live="polite"></p><div id="operation-files"></div></div>`;
   const form = container.querySelector("#operation-form"), result = container.querySelector("#operation-result");
+  const files = container.querySelector("#operation-files");
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const parsed = operationSchema.safeParse({ table: form.elements.table.value, threads: Number(form.elements.threads.value) });
     if (!parsed.success) { result.textContent = "Parámetros inválidos."; return; }
     const buttons = [...form.querySelectorAll("button")];
     buttons.forEach(button => button.disabled = true);
+    files.replaceChildren();
     result.textContent = "Procesando…";
     try {
       const data = await api(`/api/${event.submitter.value}`, parsed.data);
-      result.textContent = data.compactado ? `Compactado: ${data.compactado}. Índice: ${data.indice}. Activos: ${data.activos}; eliminados: ${data.eliminados}; bytes recuperados: ${data.bytesAntes - data.bytesDespues}.` : `Índice creado: ${data.indice} (${data.bytes} bytes).`;
+      if (Array.isArray(data.archivos)) {
+        result.textContent = `${data.archivosAntes} → ${data.archivosDespues} archivos · ${data.eliminados} registros eliminados · ${bytes(data.bytesAntes - data.bytesDespues)} recuperados en la versión activa.`;
+        files.innerHTML = recordsTable(data.archivos.map(file => ({ archivo: file.nombre, tamaño: bytes(file.bytes) })));
+      } else {
+        result.textContent = `Índice reconstruido para ${data.archivos} archivos · ${bytes(data.bytes)}.`;
+      }
     } catch (error) { result.textContent = error.message; }
     finally { buttons.forEach(button => button.disabled = false); }
   });
 }
 
 async function performance() {
-  container.innerHTML = heading("Rendimiento", "Ejecuta una medición de INDEX, búsqueda y PACK con datos generados.") +
-    `<div class="panel detail"><form id="benchmark-form" class="controls"><label>Registros<input type="number" name="volume" min="1" max="10000" value="1000" required></label><button class="primary" type="submit">Ejecutar medición</button></form><p>Semilla 42, 10 % de bajas y tres repeticiones. PACK incluye la reconstrucción del índice.</p><p id="benchmark-status" aria-live="polite"></p><div id="benchmark-results"></div></div>`;
+  container.innerHTML = heading("Rendimiento", "Mide INDEX y PACK sobre los archivos originales precargados.") +
+    `<div class="panel detail"><form id="benchmark-form" class="controls"><label>Tabla<select name="table">${options()}</select></label><button class="primary" type="submit">Ejecutar medición</button></form><p>Un calentamiento y tres repeticiones por modo. PACK incluye la reconstrucción del índice.</p><p id="benchmark-status" aria-live="polite"></p><div id="benchmark-results"></div></div>`;
   const form = container.querySelector("#benchmark-form"), status = container.querySelector("#benchmark-status"), results = container.querySelector("#benchmark-results");
   function render(data) {
     if (!data) { status.textContent = "Todavía no hay mediciones en esta sesión."; return; }
-    status.textContent = `Reporte: ${data.report} · commit base: ${data.commit}${data.dirty ? " · versión local sin verificar" : ""}`;
+    const first = data.rows[0];
+    status.textContent = `${tables[first.tabla]} · ${first.archivos} archivos · ${bytes(Number(first.bytes))} · ${first.vcpu} procesadores disponibles para Java`;
     const rows = data.rows.filter(row => row.repeticion === "1").map(row => ({ operacion: row.operacion, volumen: row.volumen, modo: row.modo, hilos: row.hilos, mediana_segundos: row.mediana_segundos, speedup: row.speedup, eficiencia: row.eficiencia }));
     results.innerHTML = `<p class="note"><a href="/api/benchmark/report" download>Descargar reporte TSV</a></p>${recordsTable(rows)}`;
   }
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    const parsed = benchmarkSchema.safeParse({ volume: Number(form.elements.volume.value) });
-    if (!parsed.success) { status.textContent = "El volumen debe estar entre 1 y 10 000."; return; }
+    const parsed = benchmarkSchema.safeParse({ table: form.elements.table.value });
+    if (!parsed.success) { status.textContent = "Selecciona una tabla válida."; return; }
     const button = form.querySelector("button"); button.disabled = true; status.textContent = "Midiendo…";
     try { render(await api("/api/benchmark", parsed.data)); }
     catch (error) { status.textContent = error.message; }

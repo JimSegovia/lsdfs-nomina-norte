@@ -2,6 +2,8 @@
 
 Prototipo académico de Recursos Humanos para comparar la indexación y la compactación secuenciales y paralelas. Usa datos sintéticos. La ejecución integrada está planteada para una máquina virtual en la nube.
 
+La vista inicial de **Documentos físicos** incluye un catálogo provisional de tres archivos individuales, búsqueda y descarga. Su contrato y los pasos pendientes para conectar el INDEX y PACK de documentos están en [docs/contrato-documentos.md](docs/contrato-documentos.md). Las demás vistas descritas abajo corresponden al motor anterior de registros.
+
 ## Estructura
 
 | Ruta | Contenido |

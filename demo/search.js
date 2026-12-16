@@ -13,6 +13,41 @@ const cards = stats => `<div class="cards"><div class="card">Total<strong>${stat
 const message = text => `<p class="empty">${escape(text)}</p>`;
 const bytes = value => `${new Intl.NumberFormat("es-PE").format(value)} bytes`;
 
+async function documents() {
+  container.innerHTML = heading("Documentos físicos", "Catálogo precargado de muestra. La publicación de PACK de documentos está pendiente de integración.") +
+    `<div id="document-summary"></div><div class="panel"><form id="document-search" class="controls"><label>Identificador del documento<input name="id" maxlength="64" placeholder="Ejemplo: DOC-001" required></label><button class="primary" type="submit">Buscar por ID</button><button type="button" id="document-all">Ver todos</button></form><p id="document-status" aria-live="polite"></p><div id="document-list"></div><div class="controls"><button type="button" id="document-prev">Anterior</button><button type="button" id="document-next">Siguiente</button></div></div>`;
+  const form = container.querySelector("#document-search");
+  const summary = container.querySelector("#document-summary"), status = container.querySelector("#document-status"), list = container.querySelector("#document-list");
+  const prev = container.querySelector("#document-prev"), next = container.querySelector("#document-next");
+  let page = 0, sequence = 0;
+  const view = requestId;
+  function render(rows) {
+    if (!rows.length) { list.innerHTML = message("No hay documentos que mostrar."); return; }
+    list.innerHTML = `<div class="scroll"><table><thead><tr><th>ID</th><th>Estado</th><th>Ubicación</th><th>Byte inicial</th><th>Longitud</th><th>Descarga</th></tr></thead><tbody>${rows.map(row => `<tr><td>${escape(row.id)}</td><td>${row.marcado ? "Marcado" : "Activo"}</td><td>${row.tipo === "original" ? "Archivo" : "Contenedor"}: ${escape(row.ruta)}</td><td>${row.tipo === "contenedor" ? escape(row.inicio) : "—"}</td><td>${bytes(row.longitud)}</td><td>${row.marcado ? "—" : `<a href="/api/documents/download?id=${encodeURIComponent(row.id)}">Descargar</a>`}</td></tr>`).join("")}</tbody></table></div>`;
+  }
+  async function load(id = "") {
+    const current = ++sequence;
+    status.textContent = "Cargando…"; prev.disabled = true; next.disabled = true;
+    try {
+      const url = id ? `/api/documents?id=${encodeURIComponent(id)}` : `/api/documents?offset=${page}`;
+      const data = await api(url);
+      if (view !== requestId || current !== sequence) return;
+      if (id) { render([data]); status.textContent = "Documento activo encontrado."; }
+      else {
+        const stats = data.resumen;
+        summary.innerHTML = cards({ total: stats.total, activos: stats.activos, eliminados: stats.marcados }) + `<p>${bytes(stats.bytes)} de contenido · ${stats.total} documentos catalogados</p>`;
+        render(data.documentos); status.textContent = `${stats.total} documentos · página desde ${data.offset + (stats.total ? 1 : 0)}`;
+        prev.disabled = page === 0; next.disabled = page + 25 >= stats.total;
+      }
+    } catch (error) { if (view === requestId && current === sequence) { list.replaceChildren(); status.textContent = error.message; } }
+  }
+  form.addEventListener("submit", event => { event.preventDefault(); const id = form.elements.id.value.trim(); if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) { status.textContent = "Introduce un ID válido."; return; } load(id); });
+  container.querySelector("#document-all").addEventListener("click", () => { page = 0; load(); });
+  prev.addEventListener("click", () => { page = Math.max(0, page - 25); load(); });
+  next.addEventListener("click", () => { page += 25; load(); });
+  await load();
+}
+
 async function api(url, body) {
   const response = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
   const data = await response.json();
@@ -125,14 +160,14 @@ async function performance() {
   if (id === requestId) render(data);
 }
 
-const views = { resumen: overview, registros: records, procesamiento: processing, rendimiento: performance };
+const views = { documentos: documents, resumen: overview, registros: records, procesamiento: processing, rendimiento: performance };
 async function show(view) {
   requestId++;
   nav.forEach(button => button.toggleAttribute("aria-current", button.dataset.view === view));
   try { await views[view](); }
   catch (error) { container.innerHTML = heading("No se pudo cargar la vista", "Comprueba que el servidor y los archivos de datos estén disponibles.") + message(error.message); }
 }
-function readView() { const view = location.hash.slice(1); return Object.hasOwn(views, view) ? view : "resumen"; }
+function readView() { const view = location.hash.slice(1); return Object.hasOwn(views, view) ? view : "documentos"; }
 function navigate(view) { if (readView() !== view) history.pushState(null, "", `#${view}`); show(view); window.scrollTo(0, 0); }
 nav.forEach(button => button.addEventListener("click", () => navigate(button.dataset.view)));
 window.addEventListener("popstate", () => show(readView()));

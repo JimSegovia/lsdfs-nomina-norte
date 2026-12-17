@@ -12,6 +12,7 @@ const heading = (title, text) => `<div class="intro"><h1 id="titulo">${title}</h
 const cards = stats => `<div class="cards"><div class="card">Total<strong>${stats.total}</strong></div><div class="card">Activos<strong>${stats.activos}</strong></div><div class="card">Marcados<strong>${stats.eliminados}</strong></div></div>`;
 const message = text => `<p class="empty">${escape(text)}</p>`;
 const bytes = value => `${new Intl.NumberFormat("es-PE").format(value)} bytes`;
+const numero = value => Number(value).toLocaleString("es-PE");
 
 async function documents() {
   container.innerHTML = heading("Documentos físicos", "Busca por ID, descarga archivos o publica una versión del catálogo.") +
@@ -43,9 +44,10 @@ async function documents() {
       if (id) { render([data]); status.textContent = "Documento activo encontrado."; }
       else {
         const stats = data.resumen;
-        summary.innerHTML = cards({ total: stats.total, activos: stats.activos, eliminados: stats.marcados }) +
-          `<p>${bytes(stats.bytes)} de contenido · Versión activa <strong>${escape(data.version)}</strong></p>`;
-        render(data.documentos); status.textContent = `${stats.total} documentos · página desde ${data.offset + (stats.total ? 1 : 0)}`;
+        summary.innerHTML = cards({ total: numero(stats.total), activos: numero(stats.activos), eliminados: numero(stats.marcados) }) +
+          `<p>${stats.archivosFisicos === undefined ? "" : `${numero(stats.archivosFisicos)} archivos físicos en la versión activa · `}${bytes(stats.bytes)} de contenido · Versión activa <strong>${escape(data.version)}</strong></p>`;
+        if (stats.archivosOriginales !== undefined) form.elements.id.placeholder = "Ejemplo: DOC-0999999";
+        render(data.documentos); status.textContent = `${numero(stats.total)} documentos · página desde ${numero(data.offset + (stats.total ? 1 : 0))}`;
         prev.disabled = page === 0; next.disabled = page + 25 >= stats.total;
       }
     } catch (error) { if (view === requestId && current === sequence) { list.replaceChildren(); status.textContent = error.message; } }

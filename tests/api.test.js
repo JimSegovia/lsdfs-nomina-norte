@@ -51,10 +51,10 @@ test("API Java integra archivos binarios, búsqueda por bytes, PACK, división y
     await stopServer();
     await rm(dir, { recursive: true, force: true });
   });
-  async function startServer() {
+  async function startServer(documentRoot = documents, output = path.join(dir, "versions")) {
     server = spawn(java, ["-Dfile.encoding=UTF-8", "-cp", "out", "lsdfs.ServidorWeb"], {
       env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", APP_DATA_DIR: dataset,
-        APP_OUTPUT_DIR: path.join(dir, "versions"), APP_RESULTS_DIR: dir, APP_DOCUMENTS_DIR: documents, RENDER_EXTERNAL_URL: "https://demo.onrender.com", RENDER_GIT_COMMIT: commit },
+        APP_OUTPUT_DIR: output, APP_RESULTS_DIR: dir, APP_DOCUMENTS_DIR: documentRoot, RENDER_EXTERNAL_URL: "https://demo.onrender.com", RENDER_GIT_COMMIT: commit },
       stdio: ["ignore", "ignore", "pipe"],
     });
     let errors = "";
@@ -192,4 +192,41 @@ test("API Java integra archivos binarios, búsqueda por bytes, PACK, división y
   assert.equal(restoredDocuments.version, reindexed.version);
   assert.deepEqual(restoredDocuments.resumen, afterDocumentPack.resumen);
   assert.equal(await checksum(await readDocument("compactado")), rangeHash);
+
+  await stopServer();
+  const scale = path.join(dir, "scale");
+  const scaleOutput = path.join(dir, "scale-versions");
+  execFileSync(java, ["-cp", "out", "lsdfs.EscalaDocumentos", scale, "1003"]);
+  await startServer(scale, scaleOutput);
+  const first = "DOC-0000001";
+  const last = "DOC-0001003";
+  const firstFile = path.join(scale, "lote-0", first + ".txt");
+  const lastFile = path.join(scale, "lote-1", last + ".txt");
+  const lastBytes = await readFile(lastFile);
+  const page = await (await fetch(`${base}/api/documents?offset=1000`)).json();
+  assert.equal(page.resumen.archivosFisicos, 1003);
+  assert.equal(page.documentos.at(-1).ruta, "lote-1/" + last + ".txt");
+  await rename(firstFile, firstFile + ".bak");
+  try {
+    assert.equal((await readDocument(first)).status, 404);
+    assert.deepEqual(Buffer.from(await (await readDocument(last)).arrayBuffer()), lastBytes);
+    assert.equal((await post("documents/index", { threads: 2 })).status, 500);
+  } finally {
+    await rename(firstFile + ".bak", firstFile);
+  }
+  const scaleIndex = await post("documents/index", { threads: 2 });
+  assert.equal(scaleIndex.status, 200);
+  assert.equal((await scaleIndex.json()).resumen.archivosFisicos, 1003);
+  const scalePack = await post("documents/pack", { threads: 2 });
+  assert.equal(scalePack.status, 200);
+  const packedScale = await scalePack.json();
+  assert.equal(packedScale.eliminados, 100);
+  assert.equal(packedScale.resumen.archivosFisicos, 1);
+  const packedLast = await (await fetch(`${base}/api/documents?id=${last}`)).json();
+  assert.equal(packedLast.inicio, 902 * lastBytes.length);
+  assert.deepEqual(Buffer.from(await (await readDocument(last)).arrayBuffer()), lastBytes);
+  assert.equal((await readDocument("DOC-0001000")).status, 404);
+  await stopServer();
+  await startServer(scale, scaleOutput);
+  assert.deepEqual(Buffer.from(await (await readDocument(last)).arrayBuffer()), lastBytes);
 });

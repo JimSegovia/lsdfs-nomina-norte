@@ -2,7 +2,7 @@
 
 Prototipo académico de Recursos Humanos para comparar la indexación y la compactación secuenciales y paralelas. Usa datos sintéticos. La ejecución integrada está planteada para una máquina virtual en la nube.
 
-La vista inicial de **Documentos físicos** incluye búsqueda por ID, descarga por posición e INDEX y PACK con publicación de versiones en caliente. Los tres archivos incluidos sirven para la demo. El procedimiento de medición con conjuntos de 1 000, 10 000 y 100 000 archivos está en [Integración de documentos físicos](docs/contrato-documentos.md). Las vistas de registros usan su propio motor binario.
+La vista inicial de **Documentos físicos** incluye búsqueda por ID, descarga directa e INDEX y PACK con publicación de versiones en caliente. La imagen de Render contiene 1 000 000 de comprobantes sintéticos individuales. El repositorio también trae una muestra de tres archivos para una prueba local. Las vistas de registros usan su propio motor binario. [Integración y mediciones de documentos físicos](docs/contrato-documentos.md)
 
 ## Estructura
 

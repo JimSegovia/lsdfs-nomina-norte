@@ -1,8 +1,10 @@
 # Integración de documentos físicos
 
-Abre **Documentos físicos** en la aplicación. Busca DOC-001 y descarga el archivo. DOC-002 está marcado y su descarga devuelve 404. Elige un modo de ejecución y pulsa **Ejecutar INDEX**. Se publica el catálogo y la vista muestra el nuevo identificador de versión. Pulsa **Ejecutar PACK**. Quedan dos filas activas y la segunda empieza en el byte 27 de compactado.bin. Busca y descarga DOC-001 de nuevo para comprobar que conserva su contenido.
+En Render, abre **Documentos físicos** y comprueba el contador de 1 000 000 de archivos individuales. Busca y descarga DOC-0999999. Su ruta es lote-999/DOC-0999999.txt. Busca DOC-1000000 para mostrar una entrada marcada. Tras ejecutar PACK, quedan 900 000 documentos activos en la versión compactada. Los originales se conservan en la imagen.
 
-La muestra de tres archivos sirve para demostrar el flujo. Las mediciones de documentos físicos usan conjuntos sintéticos independientes. Las vistas de registros mantienen su propio conjunto y benchmark.
+Para la muestra local de tres archivos, busca DOC-001 y DOC-002. Antes de PACK el segundo ya está marcado. Después, quedan dos filas activas y la segunda empieza en el byte 27 de compactado.bin. Las mediciones de documentos físicos usan conjuntos sintéticos independientes y las vistas de registros mantienen su propio conjunto y benchmark.
+
+La construcción de la imagen escribe cada comprobante como un archivo UTF-8 independiente y comprueba el número de archivos antes de finalizar. El índice binario de escala guarda la cantidad y el tipo de almacenamiento. El ID determina directamente el lote y el nombre de archivo. El listado calcula las 25 entradas solicitadas. INDEX valida el inventario y PACK recorre los archivos activos para crear el contenedor. Después de PACK se calcula el desplazamiento de cada documento en el contenedor a partir de su ID y del tamaño fijo del comprobante.
 
 ## Almacenamiento y publicación
 

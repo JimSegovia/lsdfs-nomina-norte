@@ -18,7 +18,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /** Catálogo inmutable con acceso por ID y por rango de bytes. */
-final class Documentos {
+final class Documentos implements CatalogoDocumentos {
     record Entrada(String id, boolean marcado, String tipo, String ruta, long inicio, long longitud) {}
 
     private final List<Entrada> entradas;
@@ -110,7 +110,8 @@ final class Documentos {
         return archivo;
     }
 
-    void guardar(Path catalogo) throws IOException {
+    @Override public Path guardarEn(Path carpeta) throws IOException {
+        Path catalogo = carpeta.resolve("catalogo.tsv");
         try (var escritor = Files.newBufferedWriter(catalogo, StandardCharsets.UTF_8)) {
             for (Entrada entrada : entradas) {
                 escritor.write(String.join("\t", entrada.id(), entrada.marcado() ? "marcado" : "activo",
@@ -119,13 +120,14 @@ final class Documentos {
                 escritor.write('\n');
             }
         }
+        return catalogo;
     }
 
-    Documentos reindexar(Path raiz, int hilos) throws IOException {
+    @Override public Documentos reindexar(Path raiz, int hilos) throws IOException {
         return indexar(entradas, raiz, hilos);
     }
 
-    Documentos compactar(Path destino, int hilos) throws IOException {
+    @Override public Documentos compactar(Path destino, int hilos) throws IOException {
         List<Entrada> activos = entradas.stream().filter(entrada -> !entrada.marcado()).toList();
         List<Entrada> compactadas = new ArrayList<>(activos.size());
         String nombre = "compactado.bin";
@@ -150,10 +152,10 @@ final class Documentos {
         return indexar(compactadas, destino, hilos);
     }
 
-    Map<String, Object> resumen() { return resumen; }
-    long bytesFisicos() { return bytesFisicos; }
+    @Override public Map<String, Object> resumen() { return resumen; }
+    @Override public long bytesFisicos() { return bytesFisicos; }
 
-    Map<String, Object> pagina(int offset) {
+    @Override public Map<String, Object> pagina(int offset) {
         int inicio = Math.min(offset, entradas.size());
         int limite = inicio + Math.min(25, entradas.size() - inicio);
         List<Map<String, Object>> documentos = entradas.subList(inicio, limite)
@@ -161,7 +163,7 @@ final class Documentos {
         return Map.of("resumen", resumen, "documentos", documentos, "offset", inicio);
     }
 
-    Entrada buscar(String id) {
+    @Override public Entrada buscar(String id) {
         Entrada entrada = indice.get(id);
         return entrada == null || entrada.marcado() ? null : entrada;
     }
@@ -171,7 +173,7 @@ final class Documentos {
                 "ruta", entrada.ruta(), "inicio", entrada.inicio(), "longitud", entrada.longitud());
     }
 
-    void descargar(Entrada entrada, OutputStream salida) throws IOException {
+    @Override public void descargar(Entrada entrada, OutputStream salida) throws IOException {
         copiar(entrada, salida, new byte[8192]);
     }
 
@@ -189,8 +191,12 @@ final class Documentos {
     }
 
     @FunctionalInterface
-    private interface Trabajo {
+    interface Trabajo {
         void procesar(int inicio, int fin) throws IOException;
+    }
+
+    static void procesar(int total, int hilos, Trabajo trabajo) throws IOException {
+        ejecutar(repartir(total, hilos, trabajo), hilos);
     }
 
     private static List<Callable<Void>> repartir(int total, int hilos, Trabajo trabajo) {

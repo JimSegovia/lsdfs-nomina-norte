@@ -11,10 +11,9 @@ import java.util.UUID;
 /** Publica el catálogo y sus archivos como una sola versión visible. */
 final class AlmacenDocumentos {
     private static final String ORIGINAL = "original";
-    private static final String CATALOGO = "catalogo.tsv";
     private static final String REFERENCIA = "activa";
 
-    record Version(String id, String contenido, Documentos documentos) {}
+    record Version(String id, String contenido, CatalogoDocumentos documentos) {}
 
     private final Path originales;
     private final Path versiones;
@@ -25,13 +24,13 @@ final class AlmacenDocumentos {
         this.versiones = versiones.toAbsolutePath();
         Path referencia = versiones.resolve(REFERENCIA);
         if (Files.notExists(referencia)) {
-            activa = new Version(ORIGINAL, ORIGINAL, Documentos.cargar(this.originales.resolve(CATALOGO), this.originales));
+            activa = new Version(ORIGINAL, ORIGINAL, CatalogoDocumentos.cargar(this.originales, this.originales));
         } else {
             String id = identificador(referencia);
             Path carpeta = versiones.resolve(id);
             String contenido = Files.readString(carpeta.resolve("contenido")).strip();
             if (!contenido.equals(ORIGINAL) && !esVersion(contenido)) throw new IOException("Contenido inválido");
-            activa = new Version(id, contenido, Documentos.cargar(carpeta.resolve(CATALOGO), raiz(contenido)));
+            activa = new Version(id, contenido, CatalogoDocumentos.cargar(carpeta, raiz(contenido)));
         }
     }
 
@@ -59,12 +58,11 @@ final class AlmacenDocumentos {
         Path temporal = null;
         boolean publicada = false;
         try {
-            Documentos origen = anterior.documentos();
+            CatalogoDocumentos origen = anterior.documentos();
             String contenido = pack ? id : anterior.contenido();
-            Documentos nuevo = pack ? origen.compactar(carpeta, hilos)
+            CatalogoDocumentos nuevo = pack ? origen.compactar(carpeta, hilos)
                     : origen.reindexar(raiz(contenido), hilos);
-            Path catalogo = carpeta.resolve(CATALOGO);
-            nuevo.guardar(catalogo);
+            Path catalogo = nuevo.guardarEn(carpeta);
             Files.writeString(carpeta.resolve("contenido"), contenido);
 
             Map<String, Object> resultado = new LinkedHashMap<>();
@@ -87,7 +85,8 @@ final class AlmacenDocumentos {
         } finally {
             if (temporal != null) Files.deleteIfExists(temporal);
             if (!publicada) {
-                Files.deleteIfExists(carpeta.resolve(CATALOGO));
+                Files.deleteIfExists(carpeta.resolve("catalogo.tsv"));
+                Files.deleteIfExists(carpeta.resolve(EscalaDocumentos.INDICE));
                 Files.deleteIfExists(carpeta.resolve("contenido"));
                 Files.deleteIfExists(carpeta.resolve("compactado.bin"));
                 Files.deleteIfExists(carpeta);

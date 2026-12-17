@@ -42,7 +42,7 @@ public final class ServidorWeb {
     private final Map<String, RepositorioBinario.Version> versiones = new ConcurrentHashMap<>();
     private volatile Map<String, Object> ultimoReporte;
     private volatile String reporteTsv;
-    private Documentos documentos;
+    private AlmacenDocumentos documentos;
 
     public ServidorWeb(Path datos, Path salidas, Path resultados, Path demo,
                        String origenPublico, String commit) {
@@ -55,7 +55,8 @@ public final class ServidorWeb {
     }
 
     public HttpServer iniciar(String host, int puerto) throws IOException {
-        documentos = new Documentos(Path.of(System.getenv().getOrDefault("APP_DOCUMENTS_DIR", "documentos")));
+        documentos = new AlmacenDocumentos(Path.of(System.getenv().getOrDefault("APP_DOCUMENTS_DIR", "documentos")),
+                salidas.resolve("documentos"));
         for (String tabla : CAMPOS.keySet()) {
             var original = RepositorioBinario.cargar(datos.resolve(tabla));
             originales.put(tabla, original);
@@ -89,7 +90,8 @@ public final class ServidorWeb {
                     case "/api/benchmark/report" -> descargar(exchange);
                     default -> archivo(exchange, ruta);
                 }
-            } else if (metodo.equals("POST") && List.of("/api/index", "/api/pack", "/api/split", "/api/benchmark").contains(ruta)) {
+            } else if (metodo.equals("POST") && List.of("/api/index", "/api/pack", "/api/split", "/api/benchmark",
+                    "/api/documents/index", "/api/documents/pack").contains(ruta)) {
                 procesar(exchange, ruta);
             } else {
                 responderJson(exchange, 405, Map.of("error", "Método no permitido"));
@@ -105,30 +107,38 @@ public final class ServidorWeb {
     }
 
     private void documentos(HttpExchange exchange) throws IOException {
+        var version = documentos.activa();
+        var catalogo = version.documentos();
+        exchange.getResponseHeaders().set("X-Document-Version", version.id());
         Map<String, String> consulta = parametros(exchange.getRequestURI().getRawQuery());
         if (consulta.keySet().equals(java.util.Set.of("id"))) {
             String id = consulta.get("id");
             if (!id.matches("[A-Za-z0-9_-]{1,64}")) throw new IllegalArgumentException();
-            var entrada = documentos.buscar(id);
+            var entrada = catalogo.buscar(id);
             if (entrada == null) responderJson(exchange, 404, Map.of("error", "Documento no encontrado"));
             else responderJson(exchange, 200, Documentos.datos(entrada));
         } else if (consulta.isEmpty() || consulta.keySet().equals(java.util.Set.of("offset"))) {
             String offset = consulta.getOrDefault("offset", "0");
             if (!offset.matches("[0-9]{1,8}")) throw new IllegalArgumentException();
-            responderJson(exchange, 200, documentos.pagina(Integer.parseInt(offset)));
+            var pagina = new LinkedHashMap<>(catalogo.pagina(Integer.parseInt(offset)));
+            pagina.put("version", version.id());
+            responderJson(exchange, 200, pagina);
         } else throw new IllegalArgumentException();
     }
 
     private void descargarDocumento(HttpExchange exchange) throws IOException {
         Map<String, String> consulta = parametros(exchange.getRequestURI().getRawQuery());
         if (!consulta.keySet().equals(java.util.Set.of("id")) || !consulta.get("id").matches("[A-Za-z0-9_-]{1,64}")) throw new IllegalArgumentException();
-        var entrada = documentos.buscar(consulta.get("id"));
+        var version = documentos.activa();
+        var catalogo = version.documentos();
+        var entrada = catalogo.buscar(consulta.get("id"));
         if (entrada == null) { responderJson(exchange, 404, Map.of("error", "Documento no encontrado")); return; }
         exchange.getResponseHeaders().set("Content-Type", "application/octet-stream");
         exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + entrada.id() + ".bin\"");
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        exchange.getResponseHeaders().set("X-Document-Version", version.id());
         exchange.sendResponseHeaders(200, entrada.longitud() == 0 ? -1 : entrada.longitud());
-        documentos.descargar(entrada, exchange.getResponseBody());
+        catalogo.descargar(entrada, exchange.getResponseBody());
     }
 
     private RepositorioBinario.Version version(String tabla) {
@@ -203,9 +213,12 @@ public final class ServidorWeb {
         else if (tipo.toLowerCase(java.util.Locale.ROOT).startsWith("application/x-www-form-urlencoded")) campos = parametros(cuerpo);
         else throw new IllegalArgumentException();
         boolean benchmark = ruta.equals("/api/benchmark");
-        if (!campos.keySet().equals(benchmark ? java.util.Set.of("table") : java.util.Set.of("table", "threads"))) throw new IllegalArgumentException();
+        boolean operacionDocumentos = ruta.startsWith("/api/documents/");
+        var requeridos = operacionDocumentos ? java.util.Set.of("threads")
+                : benchmark ? java.util.Set.of("table") : java.util.Set.of("table", "threads");
+        if (!campos.keySet().equals(requeridos)) throw new IllegalArgumentException();
         String tabla = campos.get("table");
-        version(tabla);
+        if (!operacionDocumentos) version(tabla);
         String numero = campos.getOrDefault("threads", "0");
         if (!numero.matches("[0-2]")) throw new IllegalArgumentException();
         int hilos = Integer.parseInt(numero);
@@ -214,6 +227,10 @@ public final class ServidorWeb {
             return;
         }
         try {
+            if (operacionDocumentos) {
+                responderJson(exchange, 200, documentos.publicar(ruta.endsWith("/pack"), hilos));
+                return;
+            }
             if (benchmark) { medir(exchange, tabla); return; }
             var actual = version(tabla);
             if (ruta.equals("/api/split")) {

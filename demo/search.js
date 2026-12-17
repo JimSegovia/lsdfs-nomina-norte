@@ -14,11 +14,19 @@ const message = text => `<p class="empty">${escape(text)}</p>`;
 const bytes = value => `${new Intl.NumberFormat("es-PE").format(value)} bytes`;
 
 async function documents() {
-  container.innerHTML = heading("Documentos físicos", "Catálogo precargado de muestra. La publicación de PACK de documentos está pendiente de integración.") +
+  container.innerHTML = heading("Documentos físicos", "Busca por ID, descarga archivos o publica una versión del catálogo.") +
+    `<div class="panel"><div class="controls">
+      <label>Modo de ejecución<select id="document-threads"><option value="0">Secuencial</option><option value="1">1 hilo</option><option value="2" selected>2 hilos</option></select></label>
+      <button type="button" data-document-action="index">Ejecutar INDEX</button>
+      <button type="button" data-document-action="pack">Ejecutar PACK</button>
+    </div><p id="document-operation" role="status"></p></div>` +
     `<div id="document-summary"></div><div class="panel"><form id="document-search" class="controls"><label>Identificador del documento<input name="id" maxlength="64" placeholder="Ejemplo: DOC-001" required></label><button class="primary" type="submit">Buscar por ID</button><button type="button" id="document-all">Ver todos</button></form><p id="document-status" aria-live="polite"></p><div id="document-list"></div><div class="controls"><button type="button" id="document-prev">Anterior</button><button type="button" id="document-next">Siguiente</button></div></div>`;
   const form = container.querySelector("#document-search");
   const summary = container.querySelector("#document-summary"), status = container.querySelector("#document-status"), list = container.querySelector("#document-list");
   const prev = container.querySelector("#document-prev"), next = container.querySelector("#document-next");
+  const operationStatus = container.querySelector("#document-operation");
+  const threads = container.querySelector("#document-threads");
+  const actions = [...container.querySelectorAll("[data-document-action]")];
   let page = 0, sequence = 0;
   const view = requestId;
   function render(rows) {
@@ -35,7 +43,8 @@ async function documents() {
       if (id) { render([data]); status.textContent = "Documento activo encontrado."; }
       else {
         const stats = data.resumen;
-        summary.innerHTML = cards({ total: stats.total, activos: stats.activos, eliminados: stats.marcados }) + `<p>${bytes(stats.bytes)} de contenido · ${stats.total} documentos catalogados</p>`;
+        summary.innerHTML = cards({ total: stats.total, activos: stats.activos, eliminados: stats.marcados }) +
+          `<p>${bytes(stats.bytes)} de contenido · Versión activa <strong>${escape(data.version)}</strong></p>`;
         render(data.documentos); status.textContent = `${stats.total} documentos · página desde ${data.offset + (stats.total ? 1 : 0)}`;
         prev.disabled = page === 0; next.disabled = page + 25 >= stats.total;
       }
@@ -45,6 +54,29 @@ async function documents() {
   container.querySelector("#document-all").addEventListener("click", () => { page = 0; load(); });
   prev.addEventListener("click", () => { page = Math.max(0, page - 25); load(); });
   next.addEventListener("click", () => { page += 25; load(); });
+  for (const button of actions) {
+    button.addEventListener("click", async () => {
+      const action = button.dataset.documentAction;
+      const name = action.toUpperCase();
+      const numThreads = Number(threads.value);
+      for (const control of [...actions, threads]) control.disabled = true;
+      operationStatus.textContent = `Ejecutando ${name}…`;
+      try {
+        const result = await api(`/api/documents/${action}`, { threads: numThreads });
+        if (view !== requestId) return;
+        const details = action === "pack"
+          ? `${result.eliminados} marcados retirados · ${bytes(result.bytesAntes)} → ${bytes(result.bytesDespues)}`
+          : `Catálogo de ${bytes(result.bytesIndice)}`;
+        operationStatus.textContent = `${name} publicado. ${details}.`;
+        page = 0;
+        await load();
+      } catch (error) {
+        operationStatus.textContent = error.message;
+      } finally {
+        for (const control of [...actions, threads]) control.disabled = false;
+      }
+    });
+  }
   await load();
 }
 

@@ -1,37 +1,45 @@
 # Integración de documentos físicos
 
-La vista **Documentos físicos** usa un catálogo provisional precargado. La muestra incluida tiene tres archivos; no representa una medición de escala. El INDEX y PACK del resto de la aplicación siguen trabajando con registros y no modifican este catálogo.
+Abre **Documentos físicos** en la aplicación. Busca DOC-001 y descarga el archivo. DOC-002 está marcado y su descarga devuelve 404. Elige un modo de ejecución y pulsa **Ejecutar INDEX**. Se publica el catálogo y la vista muestra el nuevo identificador de versión. Pulsa **Ejecutar PACK**. Quedan dos filas activas y la segunda empieza en el byte 27 de compactado.bin. Busca y descarga DOC-001 de nuevo para comprobar que conserva su contenido.
 
-## Preparar y ejecutar
+La muestra de tres archivos sirve para demostrar el flujo. Las mediciones de documentos físicos usan conjuntos sintéticos independientes. Las vistas de registros mantienen su propio conjunto y benchmark.
 
-1. Compila la web y el servidor como indica el README principal.
-2. Inicia el servidor desde la raíz y abre la aplicación. El catálogo `documentos/catalogo.tsv` se carga al iniciar.
-3. Busca `DOC-001` y descarga el documento. `DOC-002` está marcado y no se puede descargar.
+## Almacenamiento y publicación
 
-`APP_DOCUMENTS_DIR` permite elegir otra carpeta ya preparada, que debe contener `catalogo.tsv` y los archivos referenciados. El catálogo se carga una vez: para cambiarlo hay que reiniciar el servidor. La muestra se copia a la imagen Docker.
-
-## Contrato para Jim
-
-El adaptador provisional está en `src/lsdfs/Documentos.java`. Jim puede reemplazarlo por su índice persistente conservando las respuestas HTTP. El catálogo es un TSV UTF-8 sin cabecera obligatoria; las líneas con `#` son comentarios. Cada fila tiene seis columnas:
-
-```text
-ID<TAB>estado<TAB>tipo<TAB>ruta<TAB>inicio<TAB>longitud
-```
+APP_DOCUMENTS_DIR elige la carpeta de origen. Su catálogo TSV UTF-8 usa estas columnas, separadas por tabulaciones. Las líneas que empiezan con # son comentarios.
 
 | Campo | Reglas |
 |---|---|
-| ID | Único, hasta 64 caracteres ASCII: letras, números, guion o guion bajo. |
-| estado | `activo` o `marcado`. Los marcados se listan, pero no se buscan ni descargan. |
-| tipo | `original` o `contenedor`. |
-| ruta | Ruta relativa a la carpeta del catálogo; debe resolver a un archivo dentro de ella. |
-| inicio, longitud | Desplazamiento y tamaño en bytes. Un original debe tener inicio 0 y longitud igual a la del archivo. En un contenedor delimitan exactamente el documento. |
+| ID | Único, de 1 a 64 caracteres ASCII. Admite letras, números, guion y guion bajo. |
+| estado | activo o marcado. Los marcados se listan antes de PACK y devuelven 404 al buscar o descargar. |
+| tipo | original o contenedor. |
+| ruta | Ruta relativa al directorio del contenido. El archivo debe estar dentro de él. |
+| inicio, longitud | Posición y cantidad de bytes. Un original empieza en 0 y ocupa todo el archivo. |
 
-Para conectar PACK, publicar conjuntamente el índice y contenedores de la nueva versión, manteniendo disponibles los archivos mientras haya consultas. El adaptador actual no observa cambios en caliente ni ejecuta PACK sobre documentos; hay que integrar el mecanismo de publicación de Jim. La versión compactada debe excluir las entradas marcadas. La suma de longitudes es contenido lógico de documentos, no necesariamente el espacio físico ocupado por contenedores o índices.
+- **INDEX** valida los archivos y rangos catalogados, construye el mapa por ID y escribe un catálogo versionado. Los bytes del contenido se reutilizan.
+- **PACK** copia solo los rangos activos a compactado.bin. Primero calcula el offset de cada documento. En paralelo cada hilo escribe en una región distinta del contenedor. Al final se reconstruye el catálogo con las nuevas ubicaciones.
+- El servidor prepara cada versión en una carpeta independiente bajo APP_OUTPUT_DIR/documentos. Al terminar reemplaza de forma atómica el puntero activa y publica la vista en memoria. Una descarga captura su versión al empezar y lee el rango exacto con seek. Las consultas siguientes ven la versión publicada sin reiniciar. Al arrancar, el servidor recupera activa si existe.
+- El directorio de origen queda intacto. Las versiones anteriores y los archivos que referencian quedan disponibles en disco. El ahorro reportado compara el contenido físico referenciado antes y después de PACK. No representa espacio liberado en todo el servidor. Para conservar las versiones al reemplazar el contenedor de despliegue, monta APP_OUTPUT_DIR en almacenamiento persistente.
 
 ## API
 
-- `GET /api/documents?offset=0`: página de hasta 25 entradas, incluido `resumen` con `total`, `activos`, `marcados` y `bytes`.
-- `GET /api/documents?id=DOC-001`: metadatos de un documento activo; 404 si no existe o está marcado.
-- `GET /api/documents/download?id=DOC-001`: descarga los bytes exactos del archivo o rango del contenedor; 404 para marcados o inexistentes.
+| Método y ruta | Resultado |
+|---|---|
+| GET /api/documents?offset=0 | Página de hasta 25 documentos, resumen y versión activa. |
+| GET /api/documents?id=DOC-001 | Metadatos del documento activo. |
+| GET /api/documents/download?id=DOC-001 | Bytes exactos del original o rango del contenedor. |
+| POST /api/documents/index | Publica el índice de la versión actual. |
+| POST /api/documents/pack | Publica el contenedor compactado y su índice. |
 
-Los metadatos incluyen `id`, `marcado`, `tipo`, `ruta`, `inicio` y `longitud`. Antes y después de conectar PACK, comparar el SHA-256 de una descarga activa y comprobar que un documento marcado no esté disponible. Probar luego los volúmenes reales de archivos y anotar entorno y commit.
+Los POST aceptan el cuerpo JSON {"threads":2}. El valor 0 ejecuta en secuencial y 1 o 2 eligen la cantidad de hilos trabajadores. Devuelven la versión, el resumen, el tamaño del índice, los bytes físicos referenciados antes y después y cuántas entradas se retiraron. Las lecturas incluyen la cabecera X-Document-Version. El resumen cuenta los bytes lógicos de cada entrada, incluso cuando varias apuntan al mismo archivo.
+
+## Medir y comprobar
+
+El flujo **Medición de documentos físicos** de GitHub Actions compila Java 17, ejecuta las pruebas HTTP y publica los TSV y el entorno como artefacto. Genera 1 000, 10 000 y 100 000 archivos binarios de 512 a 1 535 bytes con semilla 42 y marca uno de cada diez. Se registra la mediana de tres ejecuciones por modo después de un calentamiento. Cada ejecución parte de los mismos originales. El tiempo de PACK incluye la reconstrucción del catálogo y la publicación. Fuera del tiempo medido se comprueba el SHA-256 del contenedor contra la concatenación esperada.
+
+Para repetir una corrida desde la raíz, usa una carpeta de salida nueva.
+
+```sh
+javac --release 17 -encoding UTF-8 -d out src/lsdfs/*.java tests/java/lsdfs/*.java
+java -cp out lsdfs.MedirDocumentos datos/medicion-docs-10000 10000 "$(git rev-parse HEAD)"
+```

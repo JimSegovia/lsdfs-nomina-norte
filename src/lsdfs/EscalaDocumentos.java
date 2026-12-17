@@ -167,15 +167,19 @@ public final class EscalaDocumentos implements CatalogoDocumentos {
         return new EscalaDocumentos(destino, originales, true);
     }
 
-    public static void main(String[] args) throws IOException {
-        Path raiz = Files.createDirectories(Path.of(args[0]));
-        int originales = Integer.parseInt(args[1]);
+    static void generar(Path raiz, int originales) throws IOException {
         if (originales < 1 || originales > 9_999_999) throw new IllegalArgumentException("Cantidad inválida");
+        Files.createDirectories(raiz);
         for (int numero = 1; numero <= originales; numero++) {
             if ((numero - 1) % POR_CARPETA == 0) Files.createDirectory(raiz.resolve(carpeta(numero)));
             Files.write(raiz.resolve(ruta(numero)), texto(numero), StandardOpenOption.CREATE_NEW);
         }
         new EscalaDocumentos(raiz, originales, false).guardarEn(raiz);
+    }
+
+    public static void main(String[] args) throws IOException {
+        int originales = Integer.parseInt(args[1]);
+        generar(Path.of(args[0]), originales);
         System.out.println("Documentos físicos generados: " + originales);
     }
 }

@@ -4,6 +4,14 @@ on:
   push:
     branches: [feat/integracion-documentos]
   workflow_dispatch:
+    inputs:
+      corpus:
+        description: Corpus de archivos físicos para la medición
+        type: choice
+        default: series
+        options:
+          - series
+          - render-1000000
 
 permissions:
   contents: read
@@ -11,7 +19,7 @@ permissions:
 jobs:
   documentos:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,13 +42,20 @@ jobs:
           npm test
       - name: Medir INDEX y PACK de archivos físicos
         shell: bash
+        env:
+          CORPUS: ${{ inputs.corpus }}
         run: |
           mkdir evidencia
           lscpu > evidencia/entorno.txt
-          for volumen in 1000 10000 100000; do
-            java -cp out lsdfs.MedirDocumentos "$RUNNER_TEMP/documentos-$volumen" "$volumen" "$GITHUB_SHA" |
-              tee "evidencia/documentos-$volumen.tsv"
-          done
+          if [[ "$CORPUS" == render-1000000 ]]; then
+            java -cp out lsdfs.MedirDocumentos "$RUNNER_TEMP/documentos-render" 1000000 "$GITHUB_SHA" render |
+              tee evidencia/documentos-render-1000000.tsv
+          else
+            for volumen in 1000 10000 100000; do
+              java -cp out lsdfs.MedirDocumentos "$RUNNER_TEMP/documentos-$volumen" "$volumen" "$GITHUB_SHA" |
+                tee "evidencia/documentos-$volumen.tsv"
+            done
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: mediciones-documentos

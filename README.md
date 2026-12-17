@@ -2,7 +2,13 @@
 
 Prototipo académico de Recursos Humanos para comparar la indexación y la compactación secuenciales y paralelas. Usa datos sintéticos. La ejecución integrada está planteada para una máquina virtual en la nube.
 
-La vista inicial de **Documentos físicos** incluye búsqueda por ID, descarga directa e INDEX y PACK con publicación de versiones en caliente. La imagen de Render contiene 1 000 000 de comprobantes sintéticos individuales. El repositorio también trae una muestra de tres archivos para una prueba local. Las vistas de registros usan su propio motor binario. [Integración y mediciones de documentos físicos](docs/contrato-documentos.md)
+## Un millón de documentos físicos
+
+La imagen desplegada en Render contiene **1 000 000 de comprobantes sintéticos individuales**, organizados en 1 000 lotes. Cada archivo de texto ocupa 48 bytes. La construcción de la imagen los genera y comprueba el conteo en disco. La carpeta `documentos/` del repositorio incluye tres archivos para una prueba local. [Generador y verificación de la imagen](Dockerfile)
+
+En **Documentos físicos**, cada ID lleva directamente a su archivo. Por ejemplo, `DOC-0999999` se descarga desde `lote-999/DOC-0999999.txt`. INDEX y PACK publican versiones en caliente. El despliegue inicia con 900 000 documentos activos y 100 000 marcados. [Demo](https://lsdfs-nomina-norte.onrender.com/#documentos) · [Últimos 25 documentos](https://lsdfs-nomina-norte.onrender.com/api/documents?offset=999975) · [Mediciones](docs/contrato-documentos.md#medir-y-comprobar)
+
+Con el mismo millón de archivos, medido aparte en **GitHub Actions**, dos hilos dieron una aceleración de **1,96×** tanto para INDEX como para PACK + INDEX. [Resultados y reproducción](docs/contrato-documentos.md#un-millón-de-comprobantes-del-despliegue)
 
 ## Estructura
 

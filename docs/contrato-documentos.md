@@ -37,6 +37,31 @@ Los POST aceptan el cuerpo JSON {"threads":2}. El valor 0 ejecuta en secuencial 
 
 ## Medir y comprobar
 
+### Un millón de comprobantes del despliegue
+
+La opción `render-1000000` del flujo [Medición de documentos físicos](../.github/workflows/medir-documentos.yml) genera el mismo millón de archivos de texto de 48 bytes que produce el Dockerfile. La corrida se ejecuta en GitHub Actions y usa el motor Java de la demo. Cada configuración hace un calentamiento y tres repeticiones. El cronómetro incluye la operación y la publicación de la versión. El conteo físico de entrada y la comprobación del SHA-256 del contenedor se efectúan fuera del intervalo medido.
+
+| Operación | Secuencial | 1 hilo trabajador | 2 hilos trabajadores | Aceleración con 2 hilos |
+|---|---:|---:|---:|---:|
+| INDEX | 2 446,587 ms | 2 472,591 ms | 1 245,504 ms | 1,964× |
+| PACK + INDEX | 5 842,630 ms | 5 824,815 ms | 2 987,281 ms | 1,956× |
+
+**Corrida del 17 de diciembre de 2026.** Linux, Java 17.0.21.1, cuatro CPU lógicas, AMD EPYC 7763. El paso de medición verificó 1 000 000 de archivos individuales en disco. PACK dejó 900 000 documentos activos y excluyó 100 000 marcados. El contenido referenciado pasó de 48 000 000 a 43 200 000 bytes. [Corrida, TSV y entorno](https://github.com/JimSegovia/lsdfs-nomina-norte/actions/runs/50128494704)
+
+Los tres modos de PACK produjeron el mismo SHA-256, que coincide con la concatenación esperada de los documentos activos:
+
+```text
+b1f364d39193162296bafb7d4f3c03b291c0c47296ca6fe39087198bb0053337
+```
+
+Para reproducir la medición en GitHub:
+
+```sh
+gh workflow run medir-documentos.yml --ref main -f corpus=render-1000000
+```
+
+### Serie con binarios de tamaño variable
+
 El flujo **Medición de documentos físicos** de GitHub Actions compila Java 17, ejecuta las pruebas HTTP y publica los TSV y el entorno como artefacto. Genera 1 000, 10 000 y 100 000 archivos binarios de 512 a 1 535 bytes con semilla 42 y marca uno de cada diez. Se registra la mediana de tres ejecuciones por modo después de un calentamiento. Cada ejecución parte de los mismos originales. El tiempo de PACK incluye la reconstrucción del catálogo y la publicación. Fuera del tiempo medido se comprueba el SHA-256 del contenedor contra la concatenación esperada.
 
 Resultados reproducidos en Linux con Java 17 y 4 CPU lógicas. Los tiempos están en milisegundos. [TSV completos y entorno](https://github.com/JimSegovia/lsdfs-nomina-norte/actions/runs/50077386523)

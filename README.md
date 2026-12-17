@@ -10,6 +10,8 @@ En **Documentos físicos**, cada ID lleva directamente a su archivo. Por ejemplo
 
 Con el mismo millón de archivos, medido aparte en **GitHub Actions**, dos hilos dieron una aceleración de **1,96×** tanto para INDEX como para PACK + INDEX. [Resultados y reproducción](docs/contrato-documentos.md#un-millón-de-comprobantes-del-despliegue)
 
+Los TSV originales, los entornos de ejecución, las verificaciones de Render y el historial de integración están reunidos en [Evidencia del proyecto](docs/evidencia/README.md).
+
 ## Estructura
 
 | Ruta | Contenido |

@@ -46,7 +46,7 @@ La opción `render-1000000` del flujo [Medición de documentos físicos](../.git
 | INDEX | 2 446,587 ms | 2 472,591 ms | 1 245,504 ms | 1,964× |
 | PACK + INDEX | 5 842,630 ms | 5 824,815 ms | 2 987,281 ms | 1,956× |
 
-**Corrida del 17 de diciembre de 2026.** Linux, Java 17.0.21.1, cuatro CPU lógicas, AMD EPYC 7763. El paso de medición verificó 1 000 000 de archivos individuales en disco. PACK dejó 900 000 documentos activos y excluyó 100 000 marcados. El contenido referenciado pasó de 48 000 000 a 43 200 000 bytes. [Corrida, TSV y entorno](https://github.com/JimSegovia/lsdfs-nomina-norte/actions/runs/50128494704)
+**Corrida del 17 de diciembre de 2026.** Linux, Java 17.0.21.1, cuatro CPU lógicas, AMD EPYC 7763. El paso de medición verificó 1 000 000 de archivos individuales en disco. PACK dejó 900 000 documentos activos y excluyó 100 000 marcados. El contenido referenciado pasó de 48 000 000 a 43 200 000 bytes. [Corrida en Actions](https://github.com/JimSegovia/lsdfs-nomina-norte/actions/runs/50128494704) · [TSV archivado](evidencia/documentos/un-millon/documentos-render-1000000.tsv) · [Entorno](evidencia/documentos/un-millon/entorno.txt)
 
 Los tres modos de PACK produjeron el mismo SHA-256, que coincide con la concatenación esperada de los documentos activos:
 

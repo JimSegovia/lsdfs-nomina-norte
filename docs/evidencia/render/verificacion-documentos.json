@@ -1,0 +1,254 @@
+{
+  "captura_utc": "2026-12-17T18:46:35.0067894Z",
+  "servicio": "https://lsdfs-nomina-norte.onrender.com",
+  "version": "original",
+  "resumen": {
+    "archivosFisicos": 1000000,
+    "archivosOriginales": 1000000,
+    "total": 1000000,
+    "activos": 900000,
+    "marcados": 100000,
+    "bytes": 48000000
+  },
+  "ultima_pagina": {
+    "documentos": [
+      {
+        "id": "DOC-0999976",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999976.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999977",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999977.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999978",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999978.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999979",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999979.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999980",
+        "longitud": 48,
+        "marcado": true,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999980.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999981",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999981.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999982",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999982.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999983",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999983.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999984",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999984.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999985",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999985.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999986",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999986.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999987",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999987.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999988",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999988.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999989",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999989.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999990",
+        "longitud": 48,
+        "marcado": true,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999990.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999991",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999991.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999992",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999992.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999993",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999993.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999994",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999994.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999995",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999995.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999996",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999996.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999997",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999997.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999998",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999998.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-0999999",
+        "longitud": 48,
+        "marcado": false,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-0999999.txt",
+        "inicio": 0
+      },
+      {
+        "id": "DOC-1000000",
+        "longitud": 48,
+        "marcado": true,
+        "tipo": "original",
+        "ruta": "lote-999/DOC-1000000.txt",
+        "inicio": 0
+      }
+    ],
+    "offset": 999975
+  },
+  "descargas": [
+    {
+      "id": "DOC-0000001",
+      "tipo": "original",
+      "ruta": "lote-0/DOC-0000001.txt",
+      "inicio": 0,
+      "longitud": 48,
+      "estado_http": 200,
+      "sha256": "d5a297cb679c890a5f9c127935908ff04750c7345b2ca60074c8b8cdc98f0e2b",
+      "contenido": "DOC-0000001 | Comprobante de nómina sintético\n"
+    },
+    {
+      "id": "DOC-0500001",
+      "tipo": "original",
+      "ruta": "lote-500/DOC-0500001.txt",
+      "inicio": 0,
+      "longitud": 48,
+      "estado_http": 200,
+      "sha256": "3f06b030254c294afa2eedde2463c18ec10409694ac6cb4f04aef387065c8863",
+      "contenido": "DOC-0500001 | Comprobante de nómina sintético\n"
+    },
+    {
+      "id": "DOC-0999999",
+      "tipo": "original",
+      "ruta": "lote-999/DOC-0999999.txt",
+      "inicio": 0,
+      "longitud": 48,
+      "estado_http": 200,
+      "sha256": "581a63478064a23ebeb4579f84420852f595ef876852d990b5792f832adf0914",
+      "contenido": "DOC-0999999 | Comprobante de nómina sintético\n"
+    }
+  ],
+  "documento_marcado": {
+    "id": "DOC-1000000",
+    "estado_http": 404
+  }
+}

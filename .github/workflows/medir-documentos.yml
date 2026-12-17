@@ -1,0 +1,48 @@
+name: Medición de documentos físicos
+
+on:
+  push:
+    branches: [feat/integracion-documentos]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  documentos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Compilar y probar la integración
+        run: |
+          javac --release 17 -encoding UTF-8 -Xlint:all -d out src/lsdfs/*.java tests/java/lsdfs/*.java
+          for prueba in IndexacionPrueba CompactacionPrueba GeneradorPrueba BenchmarkPrueba; do
+            java -cp out "lsdfs.$prueba"
+          done
+          npm ci
+          npm run build:web
+          npm test
+      - name: Medir INDEX y PACK de archivos físicos
+        shell: bash
+        run: |
+          mkdir evidencia
+          lscpu > evidencia/entorno.txt
+          for volumen in 1000 10000 100000; do
+            java -cp out lsdfs.MedirDocumentos "$RUNNER_TEMP/documentos-$volumen" "$volumen" "$GITHUB_SHA" |
+              tee "evidencia/documentos-$volumen.tsv"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mediciones-documentos
+          path: evidencia/
+          if-no-files-found: error

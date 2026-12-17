@@ -2,7 +2,7 @@
 
 Prototipo académico de Recursos Humanos para comparar la indexación y la compactación secuenciales y paralelas. Usa datos sintéticos. La ejecución integrada está planteada para una máquina virtual en la nube.
 
-La vista inicial de **Documentos físicos** incluye un catálogo provisional de tres archivos individuales, búsqueda y descarga. Su contrato y los pasos pendientes para conectar el INDEX y PACK de documentos están en [docs/contrato-documentos.md](docs/contrato-documentos.md). Las demás vistas descritas abajo corresponden al motor anterior de registros.
+La vista inicial de **Documentos físicos** incluye búsqueda por ID, descarga por posición e INDEX y PACK con publicación de versiones en caliente. Los tres archivos incluidos sirven para la demo. El procedimiento de medición con conjuntos de 1 000, 10 000 y 100 000 archivos está en [Integración de documentos físicos](docs/contrato-documentos.md). Las vistas de registros usan su propio motor binario.
 
 ## Estructura
 
@@ -20,7 +20,7 @@ Consulta la [guía de generación y mediciones en Java](docs/nicolas.md) para co
 
 ## Almacenamiento binario y carga precargada
 
-La carpeta [`dataset/`](dataset/) contiene la carga sintética ya construida: por tabla, cuatro archivos físicos `segmento-N.bin` y un `indice.bin`. La imagen Docker la copia tal cual y el servidor la abre al iniciar. No se genera ningún dato en la demo ni en las mediciones.
+La carpeta [`dataset/`](dataset/) contiene la carga sintética ya construida: por tabla, cuatro archivos físicos `segmento-N.bin` y un `indice.bin`. La imagen Docker la copia tal cual y el servidor la abre al iniciar. Las mediciones de registros trabajan con esa carga existente.
 
 - **Registro:** `longitud (int, 4 bytes) · marca (1 byte: 0 activo, 1 baja) · campos separados por tabulación en UTF-8`. La longitud es variable.
 - **Índice (`indice.bin`):** para cada archivo guarda su tamaño, la posición de cada registro y las claves activas ordenadas, cada una con su desplazamiento en bytes. Se carga una sola vez y se reutiliza mientras la versión no cambie.

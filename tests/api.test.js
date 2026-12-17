@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
@@ -85,6 +86,53 @@ test("API Java integra archivos binarios, búsqueda por bytes, PACK, división y
   const post = (route, body, origin = "https://demo.onrender.com") => fetch(`${base}/api/${route}`, {
     method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
+  const readDocument = id => fetch(`${base}/api/documents/download?id=${id}`);
+  const checksum = async response => createHash("sha256").update(Buffer.from(await response.arrayBuffer())).digest("hex");
+  const originalHash = await checksum(await readDocument("original"));
+  const rangeHash = await checksum(await readDocument("compactado"));
+  assert.equal(documentPage.version, "original");
+  assert.equal((await post("documents/index", { threads: 3 })).status, 400);
+  assert.equal((await post("documents/pack", { threads: 2 }, "https://otro.example")).status, 403);
+  const indexDocuments = await post("documents/index", { threads: 2 });
+  assert.equal(indexDocuments.status, 200);
+  const indexed = await indexDocuments.json();
+  assert.equal(indexed.operacion, "INDEX");
+  assert.deepEqual(indexed.resumen, documentPage.resumen);
+  assert.equal((await fetch(`${base}/api/documents`)).headers.get("x-document-version"), indexed.version);
+  const originalPath = path.join(documents, "original.txt");
+  const unavailablePath = path.join(documents, "original.bak");
+  await rename(originalPath, unavailablePath);
+  try {
+    assert.equal((await post("documents/pack", { threads: 2 })).status, 500);
+    assert.equal((await fetch(`${base}/api/documents`)).headers.get("x-document-version"), indexed.version);
+    assert.equal(await readFile(path.join(dir, "versions", "documentos", "activa"), "utf8"), indexed.version);
+  } finally {
+    await rename(unavailablePath, originalPath);
+  }
+  const [packDocuments, concurrentDownload] = await Promise.all([
+    post("documents/pack", { threads: 2 }),
+    readDocument("compactado"),
+  ]);
+  assert.equal(await checksum(concurrentDownload), rangeHash);
+  assert.equal(packDocuments.status, 200);
+  const packedDocuments = await packDocuments.json();
+  assert.equal(packedDocuments.operacion, "PACK");
+  assert.equal(packedDocuments.eliminados, 1);
+  assert.equal(packedDocuments.bytesAntes, 39);
+  assert.equal(packedDocuments.bytesDespues, 27);
+  const afterDocumentPack = await (await fetch(`${base}/api/documents`)).json();
+  assert.equal(afterDocumentPack.version, packedDocuments.version);
+  assert.deepEqual(afterDocumentPack.resumen, { total: 2, activos: 2, marcados: 0, bytes: 27 });
+  assert.deepEqual(afterDocumentPack.documentos.map(row => [row.ruta, row.inicio]), [["compactado.bin", 0], ["compactado.bin", 18]]);
+  assert.equal(await checksum(await readDocument("original")), originalHash);
+  assert.equal(await checksum(await readDocument("compactado")), rangeHash);
+  assert.equal((await readDocument("marcado")).status, 404);
+  assert.equal(await readFile(path.join(documents, "packed.bin"), "utf8"), "prefijoDOCUMENTOfinal");
+  const reindexDocuments = await post("documents/index", { threads: 1 });
+  assert.equal(reindexDocuments.status, 200);
+  const reindexed = await reindexDocuments.json();
+  assert.notEqual(reindexed.version, packedDocuments.version);
+  assert.equal(await checksum(await readDocument("compactado")), rangeHash);
   const listing = await (await fetch(`${base}/api/records?table=empleados`)).json();
   assert.equal(listing.total, 3);
   assert.equal(listing.eliminados, 1);
@@ -140,4 +188,8 @@ test("API Java integra archivos binarios, búsqueda por bytes, PACK, división y
   const restored = await (await fetch(`${base}/api/records?table=empleados&key=00000001`)).json();
   assert.deepEqual(restored.records.map(row => row.archivo), ["segmento-0000.bin", "segmento-0001.bin"]);
   assert.deepEqual(restored.records.map(row => row.nombre), ["Ana", "Lucía"]);
+  const restoredDocuments = await (await fetch(`${base}/api/documents`)).json();
+  assert.equal(restoredDocuments.version, reindexed.version);
+  assert.deepEqual(restoredDocuments.resumen, afterDocumentPack.resumen);
+  assert.equal(await checksum(await readDocument("compactado")), rangeHash);
 });

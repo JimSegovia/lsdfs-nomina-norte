@@ -1,0 +1,4 @@
+# id	estado	tipo	ruta	inicio	longitud
+DOC-001	activo	original	originales/comprobante-001.txt	0	27
+DOC-002	marcado	original	originales/comprobante-002.txt	0	27
+DOC-003	activo	original	originales/planilla-003.txt	0	24

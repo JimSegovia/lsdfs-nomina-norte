@@ -15,6 +15,7 @@ FROM eclipse-temurin:17-jre
 WORKDIR /app
 COPY --from=build /app/out ./out
 COPY dataset ./dataset
+COPY documentos ./documentos
 COPY --from=frontend /build/demo/index.html /build/demo/style.css /build/demo/search.bundle.js ./demo/
 RUN mkdir -p datos/salidas-web resultados && chown -R 1000:1000 /app
 USER 1000:1000

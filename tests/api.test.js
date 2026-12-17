@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
@@ -20,6 +20,15 @@ test("API Java integra archivos binarios, búsqueda por bytes, PACK, división y
   assert.ok(javaHome, "Java debe informar java.home");
   const java = path.join(javaHome, "bin", process.platform === "win32" ? "java.exe" : "java");
   const dataset = path.join(dir, "dataset");
+  const documents = path.join(dir, "documents");
+  await mkdir(documents);
+  await writeFile(path.join(documents, "original.txt"), "documento original");
+  await writeFile(path.join(documents, "packed.bin"), "prefijoDOCUMENTOfinal");
+  await writeFile(path.join(documents, "catalogo.tsv"), [
+    "original\tactivo\toriginal\toriginal.txt\t0\t18",
+    "marcado\tmarcado\toriginal\toriginal.txt\t0\t18",
+    "compactado\tactivo\tcontenedor\tpacked.bin\t7\t9",
+  ].join("\n"));
   execFileSync(java, ["-cp", "out", "lsdfs.RepositorioBinario", dir, dataset]);
   const physicalSource = path.join(dataset, "empleados", "segmento-0.bin");
   const originalBytes = await readFile(physicalSource);
@@ -44,7 +53,7 @@ test("API Java integra archivos binarios, búsqueda por bytes, PACK, división y
   async function startServer() {
     server = spawn(java, ["-Dfile.encoding=UTF-8", "-cp", "out", "lsdfs.ServidorWeb"], {
       env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", APP_DATA_DIR: dataset,
-        APP_OUTPUT_DIR: path.join(dir, "versions"), APP_RESULTS_DIR: dir, RENDER_EXTERNAL_URL: "https://demo.onrender.com", RENDER_GIT_COMMIT: commit },
+        APP_OUTPUT_DIR: path.join(dir, "versions"), APP_RESULTS_DIR: dir, APP_DOCUMENTS_DIR: documents, RENDER_EXTERNAL_URL: "https://demo.onrender.com", RENDER_GIT_COMMIT: commit },
       stdio: ["ignore", "ignore", "pipe"],
     });
     let errors = "";
@@ -61,6 +70,18 @@ test("API Java integra archivos binarios, búsqueda por bytes, PACK, división y
     assert.fail(`Servidor no inició: ${errors}`);
   }
   await startServer();
+  const documentPage = await (await fetch(`${base}/api/documents`)).json();
+  assert.deepEqual(documentPage.resumen, { total: 3, activos: 2, marcados: 1, bytes: 45 });
+  assert.equal(documentPage.documentos.length, 3);
+  const document = await (await fetch(`${base}/api/documents?id=compactado`)).json();
+  assert.equal(document.tipo, "contenedor");
+  assert.equal(document.inicio, 7);
+  assert.equal(document.longitud, 9);
+  assert.equal(await (await fetch(`${base}/api/documents/download?id=original`)).text(), "documento original");
+  assert.equal(await (await fetch(`${base}/api/documents/download?id=compactado`)).text(), "DOCUMENTO");
+  assert.equal((await fetch(`${base}/api/documents?id=marcado`)).status, 404);
+  assert.equal((await fetch(`${base}/api/documents/download?id=marcado`)).status, 404);
+  assert.equal((await fetch(`${base}/api/documents?id=../original`)).status, 400);
   const post = (route, body, origin = "https://demo.onrender.com") => fetch(`${base}/api/${route}`, {
     method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(body),
   });

@@ -37,6 +37,16 @@ Los POST aceptan el cuerpo JSON {"threads":2}. El valor 0 ejecuta en secuencial 
 
 El flujo **Medición de documentos físicos** de GitHub Actions compila Java 17, ejecuta las pruebas HTTP y publica los TSV y el entorno como artefacto. Genera 1 000, 10 000 y 100 000 archivos binarios de 512 a 1 535 bytes con semilla 42 y marca uno de cada diez. Se registra la mediana de tres ejecuciones por modo después de un calentamiento. Cada ejecución parte de los mismos originales. El tiempo de PACK incluye la reconstrucción del catálogo y la publicación. Fuera del tiempo medido se comprueba el SHA-256 del contenedor contra la concatenación esperada.
 
+Resultados reproducidos en Linux con Java 17 y 4 CPU lógicas. Los tiempos están en milisegundos. [TSV completos y entorno](https://github.com/JimSegovia/lsdfs-nomina-norte/actions/runs/50077386523)
+
+| Archivos | INDEX secuencial | INDEX 2 hilos | PACK + INDEX secuencial | PACK + INDEX 2 hilos |
+|---:|---:|---:|---:|---:|
+| 1 000 | 16,507 | 9,660 | 7,427 | 9,322 |
+| 10 000 | 86,247 | 49,348 | 54,134 | 35,650 |
+| 100 000 | 874,406 | 514,378 | 614,958 | 356,109 |
+
+Con 100 000 archivos, los tres modos de PACK dejaron 90 000 documentos activos y el mismo SHA-256. El contenido físico referenciado pasó de 102 379 024 a 92 148 283 bytes. Con 1 000 archivos, el modo secuencial fue más rápido que el de dos hilos en PACK.
+
 Para repetir una corrida desde la raíz, usa una carpeta de salida nueva.
 
 ```sh
